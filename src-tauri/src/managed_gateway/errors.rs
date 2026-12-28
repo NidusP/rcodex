@@ -264,13 +264,6 @@ pub(super) fn error_layer(code: &str) -> &'static str {
 
 /// Body text Codex interpolates after `unexpected status 502 Bad Gateway:`.
 /// Empty/whitespace bodies become `Unknown error` in Codex; this must stay non-empty.
-fn loopback_url_note() -> String {
-    format!(
-        "Codex 日志里的 url 是本机 Gateway（127.0.0.1:{}），不是上游。",
-        super::gateway_listen_port()
-    )
-}
-
 pub(super) fn codex_visible_error_message(
     code: &str,
     layer: &str,
@@ -336,37 +329,36 @@ pub(super) fn codex_visible_error_message(
         "upstream_error" => "上游返回了失败响应。",
         _ => "请求失败。",
     };
-    let loopback_note = loopback_url_note();
     match (layer, url, detail.filter(|value| !value.is_empty())) {
         ("upstream", Some(url), Some(detail)) if gpt_codex_passthrough => {
-            format!("R Codex Gateway 已透传至 {url}，是上游失败：{detail}。{loopback_note}")
+            format!("R Codex Gateway 已透传至 {url}，上游失败：{detail}。")
         }
         ("upstream", Some(url), None) if gpt_codex_passthrough => {
-            format!("R Codex Gateway 已透传至 {url}，是上游失败：{local}{loopback_note}")
+            format!("R Codex Gateway 已透传至 {url}，上游失败：{local}")
         }
         ("upstream", Some(url), Some(detail)) => {
-            format!("R Codex Gateway 已转发到 {url}，上游失败：{detail}。{loopback_note}")
+            format!("R Codex Gateway 已转发到 {url}，上游失败：{detail}。")
         }
         ("upstream", Some(url), None) => {
-            format!("R Codex Gateway 已转发到 {url}，{local}{loopback_note}")
+            format!("R Codex Gateway 已转发到 {url}，{local}")
         }
         ("transport", Some(url), Some(detail)) if gpt_codex_passthrough => {
-            format!("R Codex Gateway 已透传至 {url}，未能到达上游：{detail}。{loopback_note}")
+            format!("R Codex Gateway 已透传至 {url}，未能到达上游：{detail}。")
         }
         ("transport", Some(url), None) if gpt_codex_passthrough => {
-            format!("R Codex Gateway 已透传至 {url}，未能到达上游：{local}{loopback_note}")
+            format!("R Codex Gateway 已透传至 {url}，未能到达上游：{local}")
         }
         ("transport", Some(url), Some(detail)) => {
-            format!("R Codex Gateway 无法转发到 {url}：{detail}。{loopback_note}")
+            format!("R Codex Gateway 无法转发到 {url}：{detail}。")
         }
         ("transport", Some(url), None) => {
-            format!("R Codex Gateway 无法转发到 {url}：{local}{loopback_note}")
+            format!("R Codex Gateway 无法转发到 {url}：{local}")
         }
         (_, Some(url), Some(detail)) => {
-            format!("R Codex Gateway {local}上游 {url}：{detail} {loopback_note}")
+            format!("R Codex Gateway {local}上游 {url}：{detail}")
         }
-        (_, Some(url), None) => format!("R Codex Gateway {local}目标 {url}。{loopback_note}"),
-        (_, None, Some(detail)) => format!("R Codex Gateway {local}{detail} {loopback_note}"),
-        _ => format!("R Codex Gateway {local}{loopback_note}"),
+        (_, Some(url), None) => format!("R Codex Gateway {local}目标 {url}。"),
+        (_, None, Some(detail)) => format!("R Codex Gateway {local}{detail}"),
+        _ => format!("R Codex Gateway {local}"),
     }
 }

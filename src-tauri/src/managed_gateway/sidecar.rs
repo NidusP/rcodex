@@ -24,12 +24,13 @@ use tokio::sync::Mutex;
 use tokio::time::sleep;
 use uuid::Uuid;
 
-use super::gateway_listen_port;
+use super::gateway_listen_port_from;
 use super::runtime_types::{
     GatewayBinding, GatewayBindingRegistration, ManagedGatewayClientState,
     ManagedGatewayCredential, ManagedGatewayStatus, SidecarEndpoint, SidecarReady,
     SidecarWireStatus,
 };
+use crate::settings::DEFAULT_GATEWAY_PORT;
 
 /// Main-process control-plane client for the independent Gateway sidecar.
 /// Codex requests never use this client; it only manages sidecar lifecycle.
@@ -40,6 +41,7 @@ pub struct ManagedGatewayClient {
     start_lock: Mutex<()>,
     retirement_lock: Mutex<()>,
     http: Client,
+    configured_port: std::sync::RwLock<Option<u16>>,
 }
 
 impl ManagedGatewayClient {
@@ -70,7 +72,26 @@ impl ManagedGatewayClient {
             start_lock: Mutex::new(()),
             retirement_lock: Mutex::new(()),
             http,
+            configured_port: std::sync::RwLock::new(None),
         })
+    }
+
+    pub fn with_configured_port(self, port: u16) -> Self {
+        *self.configured_port.write().unwrap() = Some(port);
+        self
+    }
+
+    pub fn set_configured_port(&self, port: u16) {
+        *self.configured_port.write().unwrap() = Some(port);
+    }
+
+    fn data_port(&self) -> u16 {
+        self.configured_port
+            .read()
+            .unwrap()
+            .as_ref()
+            .copied()
+            .unwrap_or_else(|| gateway_listen_port_from(DEFAULT_GATEWAY_PORT))
     }
 
     pub async fn ensure_serving(&self) -> Result<ManagedGatewayStatus, String> {
@@ -102,7 +123,7 @@ impl ManagedGatewayClient {
             // 控制令牌只写在 ready 文件里。文件丢失时无法探活控制面，
             // 但隔离 CLI/App 仍可能经 127.0.0.1:43123 转发。
             // 数据口占用时显示 unavailable，避免把仍在服务的 sidecar 报成已停止。
-            if gateway_data_port_open() {
+            if gateway_data_port_open(self.data_port()) {
                 return Ok(super::runtime::unavailable_status());
             }
             return Ok(super::runtime::stopped_status());
@@ -113,7 +134,7 @@ impl ManagedGatewayClient {
                 Ok(status)
             }
             Err(error) if error == "managed_gateway_unavailable" => {
-                let data_port_open = gateway_data_port_open();
+                let data_port_open = gateway_data_port_open(self.data_port());
                 let mut state = self.state.lock().await;
                 state.endpoint = None;
                 state.unavailable = data_port_open;
@@ -202,9 +223,9 @@ impl ManagedGatewayClient {
             return Ok(status);
         }
 
-        let pids = gateway_listener_pids()?;
+        let pids = gateway_listener_pids(self.data_port())?;
         if pids.is_empty() {
-            if !gateway_data_port_open() {
+            if !gateway_data_port_open(self.data_port()) {
                 let mut state = self.state.lock().await;
                 state.endpoint = None;
                 state.unavailable = false;
@@ -225,13 +246,13 @@ impl ManagedGatewayClient {
             terminate_gateway_process(*pid, false)?;
         }
         for _ in 0..20 {
-            if !gateway_data_port_open() {
+            if !gateway_data_port_open(self.data_port()) {
                 break;
             }
             sleep(Duration::from_millis(100)).await;
         }
-        if gateway_data_port_open() {
-            let remaining_pids = gateway_listener_pids()?;
+        if gateway_data_port_open(self.data_port()) {
+            let remaining_pids = gateway_listener_pids(self.data_port())?;
             for pid in &remaining_pids {
                 let command = gateway_process_command(*pid)
                     .ok_or_else(|| "managed_gateway_cleanup_process_not_found".to_string())?;
@@ -241,13 +262,13 @@ impl ManagedGatewayClient {
                 let _ = terminate_gateway_process(*pid, true);
             }
             for _ in 0..20 {
-                if !gateway_data_port_open() {
+                if !gateway_data_port_open(self.data_port()) {
                     break;
                 }
                 sleep(Duration::from_millis(100)).await;
             }
         }
-        if gateway_data_port_open() {
+        if gateway_data_port_open(self.data_port()) {
             return Err("managed_gateway_cleanup_failed".to_string());
         }
 
@@ -413,7 +434,7 @@ impl ManagedGatewayClient {
         // 数据口已被占用时不得删 ready 文件、不得再 spawn。
         // 旧逻辑会把 gateway-sidecar.json 删掉，新进程 bind 失败，5 秒后只杀掉新 child，
         // 旧 sidecar 继续给隔离 CLI 转发，控制面却报 stopped / start_timeout。
-        if gateway_data_port_open() {
+        if gateway_data_port_open(self.data_port()) {
             if self.adopt_ready_file().await && self.serving_status().await.is_some() {
                 return Ok(());
             }
@@ -432,7 +453,7 @@ impl ManagedGatewayClient {
             .arg("--control-token")
             .arg(&token)
             .arg("--data-port")
-            .arg(gateway_listen_port().to_string())
+            .arg(self.data_port().to_string())
             .stdin(Stdio::null())
             .stdout(Stdio::null());
         // Sidecar used to discard stderr, so Codex's loopback 502 had no
@@ -474,19 +495,19 @@ thread_local! {
     static TEST_DATA_PORT_OPEN: Cell<Option<bool>> = const { Cell::new(None) };
 }
 
-fn gateway_data_port_open() -> bool {
+fn gateway_data_port_open(port: u16) -> bool {
     #[cfg(test)]
     if let Some(forced) = TEST_DATA_PORT_OPEN.with(Cell::get) {
         return forced;
     }
     std::net::TcpStream::connect_timeout(
-        &std::net::SocketAddr::from(([127, 0, 0, 1], gateway_listen_port())),
+        &std::net::SocketAddr::from(([127, 0, 0, 1], port)),
         Duration::from_millis(150),
     )
     .is_ok()
 }
 
-fn gateway_listener_pids() -> Result<Vec<u32>, String> {
+fn gateway_listener_pids(port: u16) -> Result<Vec<u32>, String> {
     #[cfg(unix)]
     {
         let output = Command::new("lsof")
@@ -494,7 +515,7 @@ fn gateway_listener_pids() -> Result<Vec<u32>, String> {
                 "-nP",
                 "-a",
                 "-t",
-                &format!("-iTCP:{}", gateway_listen_port()),
+                &format!("-iTCP:{}", port),
                 "-sTCP:LISTEN",
             ])
             .output()
@@ -517,7 +538,7 @@ fn gateway_listener_pids() -> Result<Vec<u32>, String> {
             .args(["-ano", "-p", "tcp"])
             .output()
             .map_err(|_| "managed_gateway_cleanup_process_lookup_failed".to_string())?;
-        let port = format!(":{}", gateway_listen_port());
+        let port = format!(":{}", port);
         let mut pids = output
             .stdout
             .split(|byte| *byte == b'\n' || *byte == b'\r')

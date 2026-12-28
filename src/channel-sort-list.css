@@ -16,7 +16,7 @@ display: inline-flex; align-items: center; gap: 4px; padding: 7px 0; font-size: 
 }
 
 .status-badge {
-padding: 4px 7px; border: 1px solid var(--mantine-color-default-border); color: #788981; background: var(--mantine-color-default);
+padding: 4px 7px; border: 1px solid var(--mantine-color-default-border); color: var(--mantine-color-dimmed); background: var(--mantine-color-default);
 }
 
 .status-badge i {
@@ -24,24 +24,28 @@ width: 6px; height: 6px; border-radius: 50%; background: currentColor;
 }
 
 .status-badge.ready {
-border-color: var(--mantine-primary-color-light); color: #19805d; background: #effaf4;
+border-color: var(--mantine-primary-color-light-hover); color: var(--mantine-primary-color-light-color); background: var(--mantine-primary-color-light);
 }
 
 .status-badge.degraded {
-border-color: var(--mantine-color-yellow-4); color: #a0712e; background: var(--mantine-color-default);
+border-color: var(--mantine-color-yellow-outline); color: var(--mantine-color-yellow-light-color); background: var(--mantine-color-yellow-light);
 }
 
 .status-badge.unreachable,
 .status-badge.unauthorized {
-border-color: var(--mantine-color-red-3); color: var(--mantine-color-red-6); background: var(--mantine-color-default);
+border-color: var(--mantine-color-red-outline); color: var(--mantine-color-red-light-color); background: var(--mantine-color-red-light);
 }
 
 .status-badge.not_run {
-color: #7d8c84;
+color: var(--mantine-color-dimmed);
 }
 
 .current-mark {
-padding: 3px 7px; color: var(--mantine-primary-color-filled); background: #e6f5ed;
+padding: 3px 7px; border: 1px solid var(--mantine-primary-color-light-hover); color: var(--mantine-primary-color-light-color); background: var(--mantine-primary-color-light);
+}
+
+.channel-row-title > strong {
+color: var(--mantine-color-text);
 }
 
 @media (max-width: 680px) {
@@ -63,23 +67,23 @@ display: inline-flex; align-items: center; gap: 4px;
 }
 
 .status-badge.account-authorized {
-border-color: var(--mantine-primary-color-light); color: #19805d; background: #effaf4;
+border-color: var(--mantine-primary-color-light-hover); color: var(--mantine-primary-color-light-color); background: var(--mantine-primary-color-light);
 }
 
 .status-badge.account-authorizing,
 .status-badge.account-awaiting_user,
 .status-badge.account-verifying {
-border-color: #c8ddf3; color: #386890; background: #f1f7fd;
+border-color: var(--mantine-color-blue-outline); color: var(--mantine-color-blue-light-color); background: var(--mantine-color-blue-light);
 }
 
 .status-badge.account-needs_reauth,
 .status-badge.account-failed,
 .status-badge.account-protocol_incompatible {
-border-color: var(--mantine-color-red-3); color: var(--mantine-color-red-6); background: var(--mantine-color-default);
+border-color: var(--mantine-color-red-outline); color: var(--mantine-color-red-light-color); background: var(--mantine-color-red-light);
 }
 
 .status-badge.account-disconnected {
-color: #7d8c84;
+color: var(--mantine-color-dimmed);
 }
 
 .archive-stage-tabs button.active {

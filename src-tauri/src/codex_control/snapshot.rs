@@ -6,6 +6,8 @@ use std::fs;
 
 use rusqlite::OptionalExtension;
 
+use crate::providers::VISIBLE_PROVIDER;
+
 use super::helpers::{
     managed_app_compatibility_enabled, sanitize_startup_log, MAX_EXPOSED_STARTUP_LOG_BYTES,
 };
@@ -59,29 +61,12 @@ impl CodexControlStore {
             .map_err(|error| format!("无法解析启动预设：{error}"))?;
 
         let mut provider_statement = connection
-            .prepare(
-                "SELECT provider.id, provider.name, provider.base_url,
-                        provider.is_default, provider.configured,
-                        provider.transport_mode, provider.current_revision_id
-                 FROM api_key_providers provider
-                 LEFT JOIN api_key_provider_revisions revision
-                   ON revision.id = provider.current_revision_id
-                 WHERE provider.current_revision_id IS NOT NULL
-                    OR EXISTS (
-                        SELECT 1
-                        FROM launch_preset_api_providers binding
-                        JOIN launch_presets workspace
-                          ON workspace.id = binding.launch_preset_id
-                        WHERE binding.provider_id = provider.id
-                          AND workspace.deleted_at IS NULL
-                    )
-                    OR EXISTS (
-                        SELECT 1 FROM launch_presets workspace
-                        WHERE workspace.api_key_provider_id = provider.id
-                          AND workspace.deleted_at IS NULL
-                    )
-                 ORDER BY provider.is_default DESC, provider.created_at ASC",
-            )
+            .prepare(&format!(
+                "SELECT id, name, base_url, is_default, configured AND current_revision_id IS NOT NULL,
+                        transport_mode, current_revision_id
+                 FROM api_key_providers WHERE {VISIBLE_PROVIDER}
+                 ORDER BY is_default DESC, created_at ASC"
+            ))
             .map_err(|error| format!("无法读取 API Key Provider：{error}"))?;
         let providers = provider_statement
             .query_map([], |row| {

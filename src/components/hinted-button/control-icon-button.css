@@ -1,0 +1,33 @@
+/* 统一：图标 18px，整体命中区 22×22 */
+.control-icon-button.rcodex-ActionIcon,
+button.control-icon-button {
+  --ai-size: 22px;
+  width: 22px;
+  height: 22px;
+  min-width: 22px;
+  min-height: 22px;
+  padding: 2px;
+  border-radius: 5px;
+}
+
+.control-icon-button svg {
+  width: 18px;
+  height: 18px;
+  flex: none;
+}
+
+.control-icon-button .loading-spinner {
+  width: 14px;
+  height: 14px;
+}
+
+.control-icon-button.icon-plain.rcodex-ActionIcon,
+button.control-icon-button.icon-plain {
+  --ai-hover: color-mix(in srgb, var(--mantine-primary-color-filled) 12%, transparent);
+}
+
+.control-icon-button.icon-plain:hover:not(:disabled),
+.control-icon-button.icon-plain:focus-visible:not(:disabled) {
+  color: var(--mantine-color-text);
+  background: color-mix(in srgb, var(--mantine-primary-color-filled) 12%, transparent);
+}

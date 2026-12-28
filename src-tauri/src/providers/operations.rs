@@ -14,6 +14,7 @@ use crate::support::unix_now_seconds;
 
 use super::models::{
     ProviderGatewayTimeoutInput, ProviderRecord, TransportMode, PROVIDER_RECORD_COLUMNS,
+    VISIBLE_PROVIDER,
 };
 use super::store::ProviderStore;
 
@@ -176,12 +177,11 @@ impl ProviderStore {
         match self.vault.load(&record.secret_ref)? {
             Some(api_key) => Ok(api_key),
             None => {
-                self.set_configured(&record.id, false).map_err(|error| {
-                    format!(
-                        "Provider “{}” 的 API Key 已不存在；同时无法更新本地状态：{error}",
-                        record.name
-                    )
-                })?;
+                let revision = record
+                    .current_revision_id
+                    .as_deref()
+                    .ok_or("provider_revision_changed")?;
+                self.mark_credential_missing(&record.id, revision)?;
                 Err(format!(
                     "Provider “{}” 的 API Key 已不存在，请重新编辑并保存。",
                     record.name
@@ -190,7 +190,7 @@ impl ProviderStore {
         }
     }
 
-    fn set_configured(&self, id: &str, configured: bool) -> Result<(), String> {
+    fn mark_credential_missing(&self, id: &str, revision: &str) -> Result<(), String> {
         let connection = self
             .connection
             .lock()
@@ -200,39 +200,31 @@ impl ProviderStore {
             .map_err(|error| error.to_string())?;
         let updated = transaction
             .execute(
-                "UPDATE api_key_providers SET configured = ?1 WHERE id = ?2
-                 AND current_revision_id IS NOT NULL",
-                params![configured, id],
+                "UPDATE api_key_providers SET configured = 0 WHERE id = ?1
+                 AND current_revision_id = ?2",
+                params![id, revision],
             )
             .map_err(|error| format!("无法更新 Provider 凭据状态：{error}"))?;
-        if updated == 1 {
-            transaction
-                .execute(
-                    "UPDATE api_key_provider_revisions
-                     SET state = CASE WHEN ?1 THEN 'active' ELSE 'credential_missing' END,
-                         retired_at = NULL
-                     WHERE id = (
-                         SELECT current_revision_id FROM api_key_providers WHERE id = ?2
-                     )",
-                    params![configured, id],
-                )
-                .map_err(|error| format!("无法更新 Provider 修订凭据状态：{error}"))?;
-            transaction
-                .commit()
-                .map_err(|error| format!("无法完成 Provider 凭据状态更新：{error}"))?;
+        if updated != 1 {
+            return Err("provider_revision_changed".to_string());
         }
-        if updated == 1 {
-            Ok(())
-        } else {
-            Err("找不到指定 Provider。".to_string())
-        }
+        transaction
+            .execute(
+                "UPDATE api_key_provider_revisions SET state = 'credential_missing', retired_at = NULL
+                 WHERE id = ?1",
+                [revision],
+            )
+            .map_err(|error| format!("无法更新 Provider 修订凭据状态：{error}"))?;
+        transaction
+            .commit()
+            .map_err(|error| format!("无法完成 Provider 凭据状态更新：{error}"))
     }
 
     pub(super) fn record_by_id(&self, id: &str) -> Result<Option<ProviderRecord>, String> {
         self.records(
             &format!(
                 "SELECT {PROVIDER_RECORD_COLUMNS} FROM api_key_providers
-                 WHERE id = ?1 AND current_revision_id IS NOT NULL"
+                 WHERE id = ?1 AND ({VISIBLE_PROVIDER})"
             ),
             [id],
         )
@@ -303,16 +295,15 @@ impl ProviderStore {
 }
 
 pub(super) fn provider_operation_resources(record: &ProviderRecord) -> Vec<ResourceRef> {
+    let Some(revision_id) = &record.current_revision_id else {
+        return vec![
+            ResourceRef::logical(ResourceKind::ApiKeyProvider, &record.id),
+            ResourceRef::logical(ResourceKind::Gateway, &record.id),
+        ];
+    };
     vec![
-        ResourceRef::revision(
-            ResourceKind::ApiKeyProvider,
-            &record.id,
-            &record.current_revision_id,
-        ),
-        ResourceRef::logical(
-            ResourceKind::ApiKeyProviderRevision,
-            &record.current_revision_id,
-        ),
+        ResourceRef::revision(ResourceKind::ApiKeyProvider, &record.id, revision_id),
+        ResourceRef::logical(ResourceKind::ApiKeyProviderRevision, revision_id),
         ResourceRef::logical(ResourceKind::Gateway, &record.id),
     ]
 }

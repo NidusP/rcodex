@@ -81,7 +81,7 @@ fn gpt_prepare_launch_allows_unconfirmed_report_when_gpt_exposed() {
         connection
             .execute(
                 "UPDATE provider_connectivity_reports
-                 SET wire_api=NULL, text_check='failed', error_code='gpt_codex_client_required'
+                 SET wire_api='responses', text_check='failed', error_code='gpt_codex_client_required'
                  WHERE provider_id='relay'",
                 [],
             )

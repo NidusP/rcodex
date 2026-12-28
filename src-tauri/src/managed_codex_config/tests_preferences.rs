@@ -362,7 +362,12 @@ fn launch_replaces_collaboration_table_with_boolean() {
     .unwrap();
     let profile = root.join("profile.toml");
     fs::write(&profile, "model_provider = \"rcodex\"\n").unwrap();
-    materialize_managed_app_config(&root, &profile).unwrap();
+    materialize_managed_app_config(
+        &root,
+        &profile,
+        &crate::managed_codex_config::CodexRuntimePreferences::default(),
+    )
+    .unwrap();
     let config: toml::Table = fs::read_to_string(root.join("config.toml"))
         .unwrap()
         .parse()
@@ -387,7 +392,12 @@ fn isolated_config_rejects_link_to_user_file_without_reading_it() {
     let profile = root.join("profile.toml");
     fs::write(&profile, "model_provider='rcodex'").unwrap();
     assert_eq!(
-        materialize_managed_app_config(&root, &profile).unwrap_err(),
+        materialize_managed_app_config(
+            &root,
+            &profile,
+            &crate::managed_codex_config::CodexRuntimePreferences::default(),
+        )
+        .unwrap_err(),
         "managed_file_symlink_rejected"
     );
     assert_eq!(fs::read_to_string(source).unwrap(), "sentinel");

@@ -43,7 +43,7 @@ import {
   sortedManagedModels,
   sourceLabelForModel,
 } from "../model-labels";
-import { HintedButton } from "../hinted-button";
+import { ControlIconButton, HintedButton } from "../hinted-button";
 import { useAppState } from "../app-state";
 import "./runtime-panels.css";
 
@@ -711,8 +711,8 @@ export function RuntimeInstanceList({
                 </>
               ) : null}
               {instance.state === "exited" || instance.state === "failed" ? (
-                <HintedButton
-                  className="icon-button provider-icon-action danger"
+                <ControlIconButton
+                  danger
                   type="button"
                   title="删除已结束的实例记录"
                   aria-label="删除实例记录"
@@ -720,8 +720,8 @@ export function RuntimeInstanceList({
                   disabledReason="正在删除实例记录。"
                   onClick={() => onDelete(instance)}
                 >
-                  <Trash2 size={15} aria-hidden="true" />
-                </HintedButton>
+                  <Trash2 size={16} aria-hidden="true" />
+                </ControlIconButton>
               ) : null}
             </div>
           </article>

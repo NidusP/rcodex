@@ -394,6 +394,85 @@ pub(super) fn migrate_to_v22(
     Ok(())
 }
 
+pub(super) fn migrate_to_v26(transaction: &Transaction<'_>) -> Result<(), String> {
+    // First-shipped shape without multi_agent_v2. Existing v26 databases already
+    // have this table; INSERT must not reference columns added later in v27.
+    transaction
+        .execute_batch(
+            "CREATE TABLE IF NOT EXISTS codex_runtime_preferences (
+                id INTEGER PRIMARY KEY CHECK (id = 1),
+                workspace_write INTEGER NOT NULL DEFAULT 1,
+                sandbox_network INTEGER NOT NULL DEFAULT 1,
+                status_line_git_branch INTEGER NOT NULL DEFAULT 1,
+                updated_at INTEGER NOT NULL
+             );
+             INSERT OR IGNORE INTO codex_runtime_preferences (
+                id, workspace_write, sandbox_network, status_line_git_branch, updated_at
+             ) VALUES (1, 1, 1, 1, strftime('%s','now'));",
+        )
+        .map_err(|error| format!("无法创建 codex_runtime_preferences：{error}"))?;
+    Ok(())
+}
+
+pub(super) fn migrate_to_v27(transaction: &Transaction<'_>) -> Result<(), String> {
+    let has_column: bool = transaction
+        .query_row(
+            "SELECT EXISTS(
+                SELECT 1 FROM pragma_table_info('codex_runtime_preferences')
+                WHERE name = 'multi_agent_v2'
+             )",
+            [],
+            |row| row.get(0),
+        )
+        .map_err(|error| format!("无法检查 multi_agent_v2 列：{error}"))?;
+    if !has_column {
+        transaction
+            .execute_batch(
+                "ALTER TABLE codex_runtime_preferences
+                 ADD COLUMN multi_agent_v2 INTEGER NOT NULL DEFAULT 1;",
+            )
+            .map_err(|error| format!("无法添加 multi_agent_v2 列：{error}"))?;
+    }
+    Ok(())
+}
+
+pub(super) fn migrate_to_v28(transaction: &Transaction<'_>) -> Result<(), String> {
+    let has_column: bool = transaction
+        .query_row(
+            "SELECT EXISTS(
+                SELECT 1 FROM pragma_table_info('codex_runtime_preferences')
+                WHERE name = 'approval_policy'
+             )",
+            [],
+            |row| row.get(0),
+        )
+        .map_err(|error| format!("无法检查 approval_policy 列：{error}"))?;
+    if !has_column {
+        transaction
+            .execute_batch(
+                "ALTER TABLE codex_runtime_preferences
+                 ADD COLUMN approval_policy TEXT NOT NULL DEFAULT 'on-request';",
+            )
+            .map_err(|error| format!("无法添加 approval_policy 列：{error}"))?;
+    }
+    Ok(())
+}
+
+pub(super) fn migrate_to_v29(transaction: &Transaction<'_>) -> Result<(), String> {
+    transaction
+        .execute_batch(
+            "CREATE TABLE IF NOT EXISTS gateway_settings (
+                id INTEGER PRIMARY KEY CHECK (id = 1),
+                port INTEGER NOT NULL DEFAULT 43123 CHECK (port BETWEEN 1024 AND 65535),
+                updated_at INTEGER NOT NULL
+             );
+             INSERT OR IGNORE INTO gateway_settings (id, port, updated_at)
+             VALUES (1, 43123, strftime('%s','now'));",
+        )
+        .map_err(|error| format!("无法创建 Gateway 设置表：{error}"))?;
+    Ok(())
+}
+
 pub(super) fn migrate_to_v23(transaction: &Transaction<'_>) -> Result<(), String> {
     // DirectResponses is retired. Keep the columns and CHECK tokens so this
     // is a data rewrite, not a table rebuild. Launch always uses Gateway;

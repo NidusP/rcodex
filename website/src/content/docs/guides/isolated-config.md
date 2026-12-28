@@ -3,7 +3,7 @@ title: 隔离环境配置
 description: R Codex 写进隔离 App 的路由、功能开关和只复制一次的偏好。
 ---
 
-隔离 App 使用自己的 Codex 目录。R Codex 在这个目录里写 `config.toml` 和模型目录，不读取、也不修改你原来的 `~/.codex`。
+隔离 App 使用自己的 Codex 目录、会话库、Electron 数据和实例身份。R Codex 在这个目录里写 `config.toml` 和模型目录。初始化时，R Codex 只对白名单配置读取默认 Codex 目录并复制到隔离空间，随后两个环境各自运行，隔离空间的改动不会写回默认目录。
 
 下面是启动时会落到这份配置里的内容。真实桌面签名和发布验收仍未完成；这些字段描述的是当前程序已经写入的合同。
 
@@ -21,7 +21,7 @@ description: R Codex 写进隔离 App 的路由、功能开关和只复制一次
 | `cli_auth_credentials_store = "file"` | 登录文件只放在这个隔离目录。 |
 | `check_for_update_on_startup = false` | 不让 Codex 自己检查更新。 |
 | `allow_symlinked_codex_home = true` | macOS 上用短路径链接打开隔离目录时，仍然允许启动。 |
-| `approvals_reviewer = "auto_review"` | 只有工作区打开自动审核时才写入。 |
+| `approval_policy = "on-request"` | 默认在离开工作区沙箱前询问；设置页也支持显式选择 `never`。 |
 
 Gateway 的准入信息不写进配置原文。配置里只记下环境变量的名字，真正的值由这次启动放进环境。
 
@@ -46,7 +46,7 @@ non_code_mode_only = false
 
 ## 只复制一次的偏好
 
-隔离目录第一次启动时，可以从你的默认 Codex 复制这些非秘密偏好：
+隔离目录第一次启动时，可以从你的默认 Codex 只读复制这些非秘密偏好：
 
 - `[desktop]`：语言、对话详情、跟进队列等界面偏好。
 - `[features]`：功能开关。复制后仍按上一节收回 `multi_agent_v2`。
@@ -56,7 +56,7 @@ non_code_mode_only = false
 - 引导完成状态，以及不含会话编号的界面偏好。默认目录已经用过、但还没有新版无项目引导完成记录时，隔离目录会补上这条完成记录，避免再次进入欢迎页。已打开的项目文件夹不复制。
 - 根目录的 `AGENTS.md`、`rules/` 和个人 `skills/`。隔离目录自带的 `.system` skills 保留。
 
-不复制 MCP、marketplace、Cookie、会话、草稿和 API Key。复制完成后，默认目录后来的修改不会再盖住隔离目录。只有你在 R Codex 里明确选择同步某一类设置时，才会再刷新这一类。
+不复制 API Key、官方登录令牌、`auth.json`、MCP、marketplace、Cookie、会话、草稿、模型路由、Gateway binding 或运行实例。复制完成后，默认目录后来的修改不会再盖住隔离目录，两个环境也不会自动同步。
 
 ## 本机工具
 

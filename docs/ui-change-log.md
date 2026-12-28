@@ -1,6 +1,6 @@
 # UI 变更留痕
 
-> 状态：active（最后核对 2026-11-19）
+> 状态：active（最后核对 2026-12-28）
 > 状态说明：本页承接 AGENTS.md 原「UI 分步改造留痕」。每完成一项 UI 改造在此追加一条；规则与验收仍以 AGENTS.md「前端与交互规则」和对应 designs/ 文档为准。
 
 按 demo.html 的布局和样式改真实控制面，不挂载静态演示页。详细验收在 docs/archive/designs/3rcodex-ui-quality-upgrade-plan.md。崩溃后续读本节即可接着做。
@@ -76,4 +76,26 @@
 - 2026-11-19：GPT 族模型在渠道模型目录透出时不再显示「图片未检测」、检测时间与刷新图片探针按钮；保存中仅显示「正在保存…」。与后端默认看图、跳过图探针一致。src/components/model-utility/provider-model-exposure-list.tsx；IPC `refresh_model_image_probe` 对 GPT 直接返回当前 summary。
 - 2026-11-19：补全 `pass_through` 的 `transportLabels` / `modeDescription`（`app-model.ts`），与 `codex-control.ts` 的 `TransportMode` 对齐；`pnpm run check` 通过。
 - 2026-11-19：主窗口 `backgroundColor: #FFFFFF`（`tauri.conf.json` + 启动时 `set_background_color`）；不透明系统标题栏仍可能呈浅灰，未再使用透明标题栏 + 顶栏 padding（与系统标题区叠在一起会过高）。
+- 2026-11-20：品牌行工具改为纯图标「更新 → 模型渠道 → 设置」；新增空白设置全屏抽屉（左栏右文占位）；空态去掉下方重复「选择或新建」CTA，标题行「添加渠道」保留并带新建。见 `docs/designs/2026-11-20-settings-surface.md`。
+- 2026-11-20：抽出 `ControlIconButton`（图标 18px、整体 22×22 + 圆角 hover 底），统一品牌行工具、渠道操作行、渠道添加、抽屉返回、图片探针刷新、控制带旁注图标等纯图标按钮。`src/components/hinted-button/control-icon-button.tsx`。
+- 2026-11-20：设置左栏「Codex 运行偏好」：工作区可写 / 沙箱出网 / status_line git 分支 / 协作多智能体可改；命令审批改为「询问 / 默认通过」下拉（schema v28）。
+- 2026-11-20：运行偏好页增加本机 CLI/App 版本、收口说明 Alert（文案已精简），以及每项「收口」徽标与版本相关提示。
+- 2026-11-20：设置框保留四周边距并默认撑满可用高度；仅右侧内容区滚动，外层 drawer body 不滚（`settings-drawer-body` + 提高 Mantine `rcodex-Drawer-body` 特异性；内联 styles 防被盖掉）。
+- 2026-11-20：工作区「添加渠道」与模型渠道列表状态：不可用项 hover 展示探针结论（含 503/upstream_http_error 等）；不再仅凭「已透出 GPT」放行，须协议探针通过或 `gpt_codex_client_required` 参考探针。渠道卡片 `StatusBadge` 与工作区菜单一致使用 Mantine `Tooltip`（`control-tooltip`），cli_only 展示「可用」+「?」悬停「限制仅 Codex 客户端可用，可启动隔离 App 进行测试」。夹具 `probe-degraded=1` 增加 Degraded Relay + `workspace-ui-check` 断言；`workspace-provider-eligibility.test.ts` + `pnpm run test:unit`。`workspace-provider-eligibility.ts`、`channel-workspace.tsx`、`preset_validation.rs`、`dev-control-fixture.ts`。
+- 2026-12-09：设置页运行偏好提示按现有实现说明版本差异与命名权限方案，不再声称自动按版本适配。工作区保存保留用户未移除的渠道与模型，校验失败时原配置不变。`pnpm run ui-check` 覆盖设置提示、保存失败保留和显式移除。
+- 2026-12-11：设置页改为固定 `settings-pane` 高度，标题区固定，`settings-pane-content` 独立滚动；外层 Drawer body 与 pane 隐藏溢出。`workspace-ui-check` 增加计算样式断言。
+- 2026-12-11：外观页改为常规设置，接入主题、强调色和当前界面语言状态。主题与强调色使用现有控制面状态立即生效，语言在本地化资源接入前保持简体中文只读。`workspace-ui-check` 增加外观控件断言。
+- 2026-12-11：主题状态从本地存储恢复，暗色主题同步更新 Tauri 主窗口背景色，避免系统标题栏继续保持亮色。
+- 2026-12-11：暗色主题统一页面、标题栏、卡片和底部控制区的背景值，保留边框和强调色区分层次。
+- 2026-12-13：Gateway 设置接入回环端口编辑和活动状态保护；关于页增加产品说明、Codex 版本信息和发布页入口。
+- 2026-12-13：补齐 `.channel-row-title` 内渠道名、API 登录标记和状态徽章的暗色主题样式，避免标题行继续使用浅色固定背景。
+- 2026-12-13：Gateway 设置页接入可持久化端口编辑和活动状态保护；关于页补充产品说明、版本和发布入口。
+- 2026-12-25：Gateway 监听端口下方提示后端提供的推荐端口 `43123`，输入禁用时仍显示禁用原因。`pnpm run build` 与 `pnpm run ui-check` 通过。
+- 2026-12-25：设置页左栏去掉「模型渠道」和「打开模型渠道」；品牌行模型渠道入口保留。关于页显示「R Codex 版本」，桌面读当前应用版本，夹具回退 `package.json`。`pnpm run check:ui`、`pnpm run build` 与 `pnpm run ui-check` 通过。
+- 2026-12-25：渠道标题行、模型渠道列表和添加渠道菜单的状态徽章与 API 登录标记改为 Mantine 主题变量和当前强调色。2026-12-13 的暗色补丁写在 `max-width: 680px` 内，桌面宽度不会生效，且仍写死绿色。`workspace-ui-check` 覆盖亮色、暗色和强调色切换。`pnpm run check:ui`、`pnpm run build`、`pnpm run ui-check` 与 `pnpm run check:docs` 通过。`src/channel-sort-list.css`、`src/components/model-utility/channel-workspace.css`、`src/workspace-surface.css`。
+- 2026-12-25：系统标题栏跟随操作系统外观。应用内亮色或暗色只改控制面页面；窗口原生主题回到跟随系统，窗口底色按系统明暗更新。先前按应用内暗色改窗口底色，压不过不透明系统标题栏。`pnpm run check:ui`、`pnpm run check:rust`、`pnpm run build`、`pnpm run ui-check` 与 `pnpm run check:docs` 通过。`src/use-app-controller.ts`、`src-tauri/src/commands/system.rs`、`src-tauri/src/lib.rs`、`src/components/settings/settings-drawer.tsx`。
+- 2026-12-25：暗色页面背景改为系统暗色窗口底色 `#1E1E1E`，与跟随系统的标题栏对齐。Mantine 运行时注入的 `--mantine-color-body` 会盖过样式表，因此在根节点写入行内变量。`workspace-ui-check` 断言暗色 `body` 背景为 `rgb(30, 30, 30)`。`pnpm run check:ui`、`pnpm run check:rust`、`pnpm run build`、`pnpm run ui-check`、`pnpm run test:unit` 与 `pnpm run check:docs` 通过。`src/App.css`、`src/use-app-controller.ts`、`src-tauri/src/commands/system.rs`、`scripts/workspace-ui-check.mjs`。
+- 2026-12-25：暗色页面、卡片和默认表面统一为标题栏实色 `#262626`。文字、边框和状态色保持原对比。悬停底色改为 `#323232`。`workspace-ui-check` 断言暗色 `body` 与渠道行为 `rgb(38, 38, 38)`。`pnpm run check:ui`、`pnpm run check:rust`、`pnpm run build`、`pnpm run ui-check` 与 `pnpm run check:docs` 通过。`src/App.css`、`src/use-app-controller.ts`、`src-tauri/src/commands/system.rs`、`scripts/workspace-ui-check.mjs`。
+- 2026-12-28：渠道铅笔弹窗增加地址和密钥编辑及复制。密钥留空保留原值，未配置时可补录；运行实例锁定连接字段，名称和复制仍可用。保存连接后提示重新检测，错误留在弹窗内，Esc 回到渠道列表。`pnpm run build`、`pnpm run ui-check`、`pnpm run check:all` 通过。桌面实机验收待完成。
+- 2026-12-28 全屏启动遮罩跟随亮暗主题，三条加载动画跟随已保存的强调色。`pnpm run ui-check` 验证了加载时跟随系统切换明暗和正常启动后撤去遮罩。
 

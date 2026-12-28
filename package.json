@@ -1,7 +1,7 @@
 {
   "name": "rcodex",
   "private": true,
-  "version": "0.1.8",
+  "version": "0.1.9",
   "description": "专为 Codex 做的本机路由转发工具：把多个模型服务商聚合成一份目录，按模型精确转发。",
   "keywords": [
     "codex",
@@ -39,7 +39,8 @@
     "test:rust": "cargo test --manifest-path src-tauri/Cargo.toml --lib --bins",
     "check:docs": "node scripts/check-doc-links.mjs",
     "ui-check": "node scripts/run-ui-checks.mjs",
-    "check:all": "pnpm run check:ui && pnpm run check:rust && pnpm run check:docs",
+    "test:unit": "vitest run",
+    "check:all": "pnpm run check:ui && pnpm run test:unit && pnpm run check:rust && pnpm run check:docs",
     "tauri": "node scripts/tauri.mjs",
     "tauri:dev": "node scripts/tauri.mjs dev",
     "tauri:build": "node scripts/tauri.mjs build"
@@ -72,6 +73,7 @@
     "@types/react-dom": "^19.1.6",
     "@vitejs/plugin-react": "^4.6.0",
     "typescript": "~5.8.3",
-    "vite": "^7.0.4"
+    "vite": "^7.0.4",
+    "vitest": "3.2.4"
   }
 }

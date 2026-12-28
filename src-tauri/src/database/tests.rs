@@ -4,6 +4,103 @@ use super::*;
 use uuid::Uuid;
 
 #[test]
+fn migration_v27_adds_multi_agent_to_existing_v26_runtime_prefs_table() {
+    let connection = Connection::open_in_memory().unwrap();
+    configure_connection(&connection).unwrap();
+    connection
+        .execute_batch(
+            "CREATE TABLE codex_runtime_preferences (
+                id INTEGER PRIMARY KEY CHECK (id = 1),
+                workspace_write INTEGER NOT NULL DEFAULT 1,
+                sandbox_network INTEGER NOT NULL DEFAULT 1,
+                status_line_git_branch INTEGER NOT NULL DEFAULT 1,
+                updated_at INTEGER NOT NULL
+             );
+             INSERT INTO codex_runtime_preferences (
+                id, workspace_write, sandbox_network, status_line_git_branch, updated_at
+             ) VALUES (1, 1, 1, 1, 1);
+             PRAGMA user_version = 26;",
+        )
+        .unwrap();
+    migrate(&connection).unwrap();
+    let version: i64 = connection
+        .query_row("PRAGMA user_version", [], |row| row.get(0))
+        .unwrap();
+    let has_column: i64 = connection
+        .query_row(
+            "SELECT EXISTS(
+                SELECT 1 FROM pragma_table_info('codex_runtime_preferences')
+                WHERE name = 'multi_agent_v2'
+             )",
+            [],
+            |row| row.get(0),
+        )
+        .unwrap();
+    assert_eq!(version, CURRENT_SCHEMA_VERSION);
+    assert_eq!(has_column, 1);
+}
+
+#[test]
+fn migration_v28_adds_approval_policy_to_existing_runtime_prefs_table() {
+    let connection = Connection::open_in_memory().unwrap();
+    configure_connection(&connection).unwrap();
+    connection
+        .execute_batch(
+            "CREATE TABLE codex_runtime_preferences (
+                id INTEGER PRIMARY KEY CHECK (id = 1),
+                workspace_write INTEGER NOT NULL DEFAULT 1,
+                sandbox_network INTEGER NOT NULL DEFAULT 1,
+                status_line_git_branch INTEGER NOT NULL DEFAULT 1,
+                multi_agent_v2 INTEGER NOT NULL DEFAULT 1,
+                updated_at INTEGER NOT NULL
+             );
+             INSERT INTO codex_runtime_preferences (
+                id, workspace_write, sandbox_network, status_line_git_branch,
+                multi_agent_v2, updated_at
+             ) VALUES (1, 1, 1, 1, 1, 1);
+             PRAGMA user_version = 27;",
+        )
+        .unwrap();
+    migrate(&connection).unwrap();
+    let version: i64 = connection
+        .query_row("PRAGMA user_version", [], |row| row.get(0))
+        .unwrap();
+    let policy: String = connection
+        .query_row(
+            "SELECT approval_policy FROM codex_runtime_preferences WHERE id = 1",
+            [],
+            |row| row.get(0),
+        )
+        .unwrap();
+    assert_eq!(version, CURRENT_SCHEMA_VERSION);
+    assert_eq!(policy, "on-request");
+}
+
+#[test]
+fn migration_v29_adds_gateway_settings_with_default_port() {
+    let connection = Connection::open_in_memory().unwrap();
+    configure_connection(&connection).unwrap();
+    connection
+        .execute_batch("PRAGMA user_version = 28;")
+        .unwrap();
+    migrate(&connection).unwrap();
+    let port: u16 = connection
+        .query_row(
+            "SELECT port FROM gateway_settings WHERE id = 1",
+            [],
+            |row| row.get(0),
+        )
+        .unwrap();
+    assert_eq!(port, 43123);
+    assert_eq!(
+        connection
+            .query_row("PRAGMA user_version", [], |row| row.get::<_, i64>(0))
+            .unwrap(),
+        CURRENT_SCHEMA_VERSION
+    );
+}
+
+#[test]
 fn migration_is_idempotent_and_configures_connection() {
     let database = Database::in_memory();
     let connection = database.connection.lock().unwrap();

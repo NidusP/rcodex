@@ -7,6 +7,10 @@ description: 添加 Provider、检测模型并选择工作区路由。
 
 Provider 是一个模型服务渠道，包含名称、Base URL、协议能力和 API Key 修订。它不等同于官方 Codex 账户，也不代表上游账户余额。
 
+API Key 存在 R Codex 自有 SQLite 的 `provider_credentials` 表。默认 App 的登录状态和认证文件不会作为 Provider 来源被读取。
+
+在「模型渠道」点击铅笔，可以编辑名称、Base URL 和 API Key，并复制地址或已保存的密钥。密钥输入框留空会保留原值。渠道正被隔离实例使用时，先停止对应实例，再修改地址或密钥。保存后点击「更新渠道状态」重新检测。
+
 ## 推荐流程
 
 1. 保存 API Key Provider。

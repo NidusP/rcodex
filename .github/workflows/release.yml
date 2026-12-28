@@ -69,9 +69,54 @@ jobs:
             echo "should_release=false" >> "$GITHUB_OUTPUT"
           fi
 
-  release:
+  verify:
     needs: prepare
     if: needs.prepare.outputs.should_release == 'true'
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt
+      - run: pnpm install --frozen-lockfile
+      - name: Install website dependencies
+        run: pnpm --dir website install --frozen-lockfile
+      - name: Prepare sidecar placeholders for Rust checks
+        shell: bash
+        working-directory: src-tauri
+        run: |
+          mkdir -p binaries
+          for name in codex-launcher codex-gateway; do
+            : > "binaries/${name}-aarch64-apple-darwin"
+            : > "binaries/${name}-x86_64-apple-darwin"
+            : > "binaries/${name}-x86_64-pc-windows-msvc.exe"
+            chmod +x "binaries/${name}-aarch64-apple-darwin" "binaries/${name}-x86_64-apple-darwin" || true
+          done
+      - name: Run frontend, unit, Rust compile, and docs gates
+        run: pnpm run check:all
+      - name: Enforce current documentation links
+        run: node scripts/check-doc-links.mjs --strict
+      - name: Run full Rust tests
+        run: pnpm run test:rust
+      - name: Build desktop frontend
+        run: pnpm run build
+      - name: Check and build website
+        run: |
+          pnpm --dir website run check
+          pnpm --dir website run build
+
+  release:
+    needs: [prepare, verify]
+    if: needs.prepare.outputs.should_release == 'true' && needs.verify.result == 'success'
     strategy:
       fail-fast: false
       matrix:
@@ -113,11 +158,32 @@ jobs:
           retryAttempts: 3
 
   publish:
-    needs: [prepare, release]
-    if: needs.prepare.outputs.should_release == 'true' && needs.release.result == 'success'
+    needs: [prepare, verify, release]
+    if: needs.prepare.outputs.should_release == 'true' && needs.verify.result == 'success' && needs.release.result == 'success'
     runs-on: ubuntu-latest
     steps:
       - name: Publish GitHub Release
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: gh release edit "${{ needs.prepare.outputs.tag }}" --repo "${{ github.repository }}" --draft=false --latest
+          RELEASE_TAG: ${{ needs.prepare.outputs.tag }}
+          RELEASE_VERSION: ${{ needs.prepare.outputs.version }}
+          RELEASE_REPOSITORY: ${{ github.repository }}
+        run: |
+          if [ "$RELEASE_VERSION" = "0.1.9" ]; then
+            cat > "$RUNNER_TEMP/rcodex-0.1.9-notes.md" <<'EOF'
+          ## 更新内容
+
+          - **模型渠道**。在编辑窗口修改或复制服务地址和 API 密钥，也可以补录缺失的密钥。密钥留空时保留原值。更换连接信息后可重新检测渠道。
+          - **渠道诊断**。渠道列表显示连接失败或需要 Codex 客户端身份等提示。编辑工作区时会保留已选渠道与模型，即使渠道暂时不可用。
+          - **设置**。可统一调整隔离 Codex 的命令审批、工作区写入、沙箱联网、状态栏分支显示和协作功能。沙箱联网默认开启，可在设置中关闭。运行偏好在下次启动隔离实例时生效。可在网关空闲时修改本机监听端口。
+          - **外观**。全屏启动加载跟随主题和强调色。系统标题栏随操作系统外观切换。
+
+          ## 升级与平台
+
+          - 升级后 R Codex 使用第 29 版数据库结构。0.1.8 无法打开升级后的数据库。需要保留回退选项时，请在升级前备份 R Codex 数据。
+          - Windows 安装、更新和运行仍待实机验收。
+          EOF
+            gh release edit "$RELEASE_TAG" --repo "$RELEASE_REPOSITORY" --notes-file "$RUNNER_TEMP/rcodex-0.1.9-notes.md" --draft=false --latest
+          else
+            gh release edit "$RELEASE_TAG" --repo "$RELEASE_REPOSITORY" --draft=false --latest
+          fi

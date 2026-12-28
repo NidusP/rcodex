@@ -42,9 +42,11 @@ fn provider_protocol_confirmed(
     connection: &rusqlite::Connection,
     provider_id: &str,
 ) -> Result<bool, String> {
-    let wire_api: Option<String> = connection
+    let ready: Option<String> = connection
         .query_row(
-            "SELECT wire_api FROM provider_connectivity_reports WHERE provider_id=?1",
+            "SELECT wire_api FROM provider_connectivity_reports
+             WHERE provider_id=?1 AND status='ready'
+               AND models_check='ready' AND text_check='ready'",
             [provider_id],
             |row| row.get(0),
         )
@@ -52,31 +54,29 @@ fn provider_protocol_confirmed(
         .map_err(|error| format!("provider_protocol_lookup_failed:{error}"))?
         .flatten();
     Ok(matches!(
-        wire_api.as_deref(),
+        ready.as_deref(),
         Some("responses" | "chat_completions")
     ))
 }
 
-/// GPT 族已透出时，隔离工作区可加入该渠道（文本探针可能仅 official clients only）。
-fn provider_has_exposed_gpt_model(
+/// GPT 文本探针 official clients only：参考探针写入 wire，**不**等同「已透出 GPT 即可加入」。
+fn provider_gpt_codex_reference_admissible(
     connection: &rusqlite::Connection,
     provider_id: &str,
 ) -> Result<bool, String> {
-    let mut statement = connection
-        .prepare(
-            "SELECT upstream_model_id FROM provider_model_exposures
-             WHERE provider_id=?1 AND exposed=1",
+    let row: Option<i32> = connection
+        .query_row(
+            "SELECT 1 FROM provider_connectivity_reports
+             WHERE provider_id=?1 AND status='ready'
+               AND models_check='ready' AND text_check='failed'
+               AND error_code='gpt_codex_client_required'
+               AND wire_api IN ('responses', 'chat_completions')",
+            [provider_id],
+            |row| row.get(0),
         )
-        .map_err(|error| format!("provider_exposure_lookup_failed:{error}"))?;
-    let models = statement
-        .query_map([provider_id], |row| row.get::<_, String>(0))
-        .map_err(|error| format!("provider_exposure_lookup_failed:{error}"))?
-        .filter_map(|row| row.ok())
-        .collect::<Vec<_>>();
-    Ok(models.iter().any(|model| {
-        crate::model_exposure::is_selectable_model_id(model)
-            && looks_like_gpt_model_id(model, model)
-    }))
+        .optional()
+        .map_err(|error| format!("provider_protocol_lookup_failed:{error}"))?;
+    Ok(row.is_some())
 }
 
 pub(super) fn provider_workspace_admissible(
@@ -86,7 +86,7 @@ pub(super) fn provider_workspace_admissible(
     if provider_protocol_confirmed(connection, provider_id)? {
         return Ok(true);
     }
-    provider_has_exposed_gpt_model(connection, provider_id)
+    provider_gpt_codex_reference_admissible(connection, provider_id)
 }
 
 pub(super) fn assert_providers_have_confirmed_protocol(
@@ -108,7 +108,10 @@ pub(super) fn assert_model_workspace_admissible(
     upstream_model_id: &str,
 ) -> Result<(), String> {
     if looks_like_gpt_model_id(upstream_model_id, upstream_model_id) {
-        return Ok(());
+        if provider_workspace_admissible(connection, provider_id)? {
+            return Ok(());
+        }
+        return Err("protocol_unconfirmed".to_string());
     }
     if provider_protocol_confirmed(connection, provider_id)? {
         return Ok(());

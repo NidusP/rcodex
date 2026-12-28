@@ -3,14 +3,16 @@ import {
   AppWindow,
   ChevronDown,
   CirclePlus,
+  Layers3,
   Play,
+  Settings,
   Square,
   Terminal,
   Trash2,
 } from "lucide-react";
 import { Button, Menu, Select, Tabs, Tooltip } from "@mantine/core";
 import { ChannelRowList } from "./channel-sort-list";
-import { HintedButton } from "./components/hinted-button";
+import { ControlIconButton, HintedButton } from "./components/hinted-button";
 import { AppUpdateButton, GatewayRestartButton } from "./components/title-bar";
 import "./workspace-surface.css";
 
@@ -49,6 +51,10 @@ export type WorkspaceChannelChoice = {
   label: string;
   host: string;
   statusLabel: string;
+  /** 状态圆点/侧栏配色，与 statusLabel 可不同（如「可用?」仍用可用色）。 */
+  statusTone: string;
+  /** 「可用?」等时的补充悬停说明。 */
+  statusHint?: string;
   discoveredModelCount: number;
   protocolLabel: string;
   usageLabel: string;
@@ -139,46 +145,79 @@ function ChannelAddMenu({
       <Menu.Dropdown aria-label="未加入的渠道">
         {choices.length > 0 ? <Menu.Label>待分配上游</Menu.Label> : null}
         {choices.map((choice) => {
-          // 未透出模型、未配置等原因导致暂不可加入的渠道仍列出，
-          // 但状态列显示不可用，悬停展示具体原因。
-          const statusTone = choice.disabled ? "不可用" : choice.statusLabel;
-          const item = (
+          const statusTone = choice.statusTone;
+          const statusColumn = (
+            <small data-tone={statusTone} title={choice.statusHint}>
+              {choice.statusLabel}
+            </small>
+          );
+          const statusWithHint =
+            choice.statusHint && !choice.disabled ? (
+              <Tooltip
+                label={choice.statusHint}
+                multiline
+                maw={280}
+                withArrow
+                openDelay={200}
+                zIndex={450}
+                events={{ hover: true, focus: true, touch: true }}
+                classNames={{ tooltip: "control-tooltip" }}
+              >
+                <span className="channel-status-hint-anchor">{statusColumn}</span>
+              </Tooltip>
+            ) : (
+              statusColumn
+            );
+          if (choice.disabled) {
+            const row = (
+              <div
+                className="channel-menu-row channel-menu-row--disabled"
+                role="menuitem"
+                aria-disabled="true"
+                aria-label={`${choice.label}，当前不可用`}
+              >
+                <span>
+                  <i data-tone={statusTone} aria-hidden="true" />
+                  {choice.label}
+                </span>
+                {statusColumn}
+              </div>
+            );
+            return choice.disabledReason ? (
+              <Tooltip
+                key={choice.id}
+                label={choice.disabledReason}
+                multiline
+                maw={280}
+                withArrow
+                openDelay={300}
+                zIndex={450}
+                events={{ hover: true, focus: true, touch: true }}
+                classNames={{ tooltip: "control-tooltip" }}
+              >
+                <span
+                  className="disabled-hint channel-choice-blocked"
+                  tabIndex={0}
+                  aria-label={"当前不可用：" + choice.disabledReason}
+                >
+                  {row}
+                </span>
+              </Tooltip>
+            ) : (
+              <Fragment key={choice.id}>{row}</Fragment>
+            );
+          }
+          return (
             <Menu.Item
-              disabled={choice.disabled}
-              onClick={() => {
-                if (!choice.disabled) onSelect(choice.id);
-              }}
-              rightSection={<small data-tone={statusTone}>{statusTone}</small>}
+              key={choice.id}
+              onClick={() => onSelect(choice.id)}
+              rightSection={statusWithHint}
             >
               <span>
                 <i data-tone={statusTone} aria-hidden="true" />
                 {choice.label}
               </span>
             </Menu.Item>
-          );
-          if (!choice.disabled || !choice.disabledReason) {
-            return <Fragment key={choice.id}>{item}</Fragment>;
-          }
-          return (
-            <Tooltip
-              key={choice.id}
-              label={choice.disabledReason}
-              multiline
-              maw={280}
-              withArrow
-              openDelay={300}
-              zIndex={450}
-              events={{ hover: true, focus: true, touch: true }}
-              classNames={{ tooltip: "control-tooltip" }}
-            >
-              <span
-                className="disabled-hint channel-choice-blocked"
-                tabIndex={0}
-                aria-label={"当前不可用：" + choice.disabledReason}
-              >
-                {item}
-              </span>
-            </Tooltip>
           );
         })}
         {onCreate ? (
@@ -411,6 +450,7 @@ export function ChannelWorkspaceCard({
   onToggleModel,
   onReorderChannels,
   onOpenChannels,
+  onOpenSettings,
   moreActions,
   instances,
   selectedInstanceId,
@@ -451,6 +491,7 @@ export function ChannelWorkspaceCard({
   onToggleModel: (providerId: string, upstreamModelId: string) => void;
   onReorderChannels: (providerIds: string[]) => void;
   onOpenChannels: () => void;
+  onOpenSettings: () => void;
   moreActions?: ReactNode;
   instances: WorkspaceInstanceTab[];
   selectedInstanceId: string;
@@ -481,13 +522,23 @@ export function ChannelWorkspaceCard({
           </div>
           <div className="space-brand-tools">
             <AppUpdateButton />
-            <HintedButton
+            <ControlIconButton
               className="space-channel-entry"
               type="button"
+              title="模型渠道"
+              aria-label="模型渠道"
               onClick={onOpenChannels}
             >
-              <span>模型渠道</span>
-            </HintedButton>
+              <Layers3 size={16} aria-hidden="true" />
+            </ControlIconButton>
+            <ControlIconButton
+              type="button"
+              title="设置"
+              aria-label="设置"
+              onClick={onOpenSettings}
+            >
+              <Settings size={16} aria-hidden="true" />
+            </ControlIconButton>
           </div>
         </div>
       </div>
@@ -514,6 +565,7 @@ export function ChannelWorkspaceCard({
               disabled={configureDisabled}
               disabledReason={configureReason}
               onSelect={onAddChannel}
+              onCreate={onOpenAddProvider}
             />
           ) : null}
         </div>
@@ -521,16 +573,8 @@ export function ChannelWorkspaceCard({
           rows.length === 0 ? (
             <div className="empty-workspace-guidance">
               <p className="empty-detail">
-                尚未加入模型渠道。使用上方“添加渠道”选择已有渠道，或新建一个模型渠道。
+                尚未加入模型渠道。使用上方「添加渠道」选择已有渠道，或新建一个模型渠道。
               </p>
-              <ChannelAddMenu
-                choices={choices}
-                disabled={configureDisabled}
-                disabledReason={configureReason}
-                label="选择或新建模型渠道"
-                onSelect={onAddChannel}
-                onCreate={onOpenAddProvider}
-              />
             </div>
           ) : (
             <ChannelRowList

@@ -22,7 +22,7 @@ use crate::managed_codex_config::{
     keep_managed_permission_selector_available, materialize_managed_app_config,
     materialize_managed_codex_config_with_auto_review, read_bundled_catalog,
     seed_default_codex_preferences, verify_catalog_models_with_codex,
-    verify_managed_profile_with_codex,
+    verify_managed_profile_with_codex, CodexRuntimePreferences,
 };
 use crate::model_family_profile::{
     allowed_reasoning_levels_for_model, default_auto_compact_token_limit,
@@ -491,6 +491,14 @@ impl ManagedLaunchStore {
             launch_nonce.replace('-', "").get(..12).unwrap_or("launch")
         );
         let transport_mode = ManagedLaunchTransport::Gateway;
+        let runtime_prefs = {
+            let connection = self
+                .connection
+                .lock()
+                .map_err(|_| "managed_launch_database_lock_failed".to_string())?;
+            crate::settings::load_codex_runtime_preferences(&connection)
+                .unwrap_or_else(|_| CodexRuntimePreferences::default())
+        };
         let materialized = materialize_managed_codex_config_with_auto_review(
             &managed_codex_home,
             &profile_name,
@@ -501,13 +509,18 @@ impl ManagedLaunchStore {
             gateway_base_url.ok_or_else(|| "managed_gateway_not_serving".to_string())?,
             official_account_id.is_some(),
             &catalog,
+            &runtime_prefs.approval_policy,
         )?;
         // Isolated App and CLI share the first-run preference seed and the
         // home config.toml merge. Computer Use MCP stays App-only.
         if let Some(source_home) = crate::support::user_home() {
             seed_default_codex_preferences(&managed_codex_home, &source_home.join(".codex"))?;
         }
-        materialize_managed_app_config(&managed_codex_home, &materialized.profile_path)?;
+        materialize_managed_app_config(
+            &managed_codex_home,
+            &materialized.profile_path,
+            &runtime_prefs,
+        )?;
         if LaunchTarget::wire_is_managed_app(&launch_target) {
             #[cfg(all(not(test), target_os = "macos"))]
             materialize_isolated_computer_use_mcp(&managed_codex_home)?;

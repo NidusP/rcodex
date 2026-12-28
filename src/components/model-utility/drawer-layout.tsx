@@ -1,17 +1,17 @@
 import type { ReactNode } from "react";
 import { Drawer } from "@mantine/core";
 import { ArrowLeft } from "lucide-react";
-import { HintedButton } from "../hinted-button";
+import { ControlIconButton } from "../hinted-button";
 import "./drawer-layout.css";
 
 /** 控制面抽屉避开窗口标题栏，避免盖住系统按钮。 */
-export const overlayDrawerOffset = {
+const overlayDrawerOffset = {
   top: "var(--titlebar-h, 40px)",
   height: "calc(100dvh - var(--titlebar-h, 40px))",
 } as const;
 
 /** Mantine Drawer 的控制面样式钩子，由 CSS 覆盖外观。 */
-export const controlDrawerClassNames = {
+const controlDrawerClassNames = {
   root: "control-drawer",
   inner: "control-drawer-inner",
   content: "control-drawer-content",
@@ -35,6 +35,7 @@ export function ControlDrawer({
   zIndex = 40,
   closeDisabled = false,
   withBackButton = false,
+  bodyClassName,
   children,
 }: {
   opened: boolean;
@@ -45,6 +46,8 @@ export function ControlDrawer({
   zIndex?: number;
   closeDisabled?: boolean;
   withBackButton?: boolean;
+  /** 追加到 Drawer body，用于特殊布局（如设置页撑满、内滚）。 */
+  bodyClassName?: string;
   children: ReactNode;
 }) {
   const reduceMotion =
@@ -53,16 +56,15 @@ export function ControlDrawer({
   const motionMs = reduceMotion ? 0 : drawerMotionMs;
   const heading = withBackButton ? (
     <div className="control-drawer-heading">
-      <HintedButton
-        className="icon-button control-drawer-back"
+      <ControlIconButton
+        className="control-drawer-back"
         type="button"
-        size="md"
         aria-label="返回"
         disabled={closeDisabled}
         onClick={onClose}
       >
-        <ArrowLeft size={18} aria-hidden="true" />
-      </HintedButton>
+        <ArrowLeft size={16} aria-hidden="true" />
+      </ControlIconButton>
       <span>{title}</span>
     </div>
   ) : (
@@ -92,8 +94,25 @@ export function ControlDrawer({
         blur: 4,
         transitionProps: { transition: "fade", duration: motionMs },
       }}
-      classNames={controlDrawerClassNames}
-      styles={{ inner: overlayDrawerOffset, overlay: overlayDrawerOffset }}
+      classNames={{
+        ...controlDrawerClassNames,
+        body: [controlDrawerClassNames.body, bodyClassName]
+          .filter(Boolean)
+          .join(" "),
+      }}
+      styles={{
+        inner: overlayDrawerOffset,
+        overlay: overlayDrawerOffset,
+        ...(bodyClassName
+          ? {
+              body: {
+                overflow: "hidden",
+                display: "flex",
+                flexDirection: "column",
+              },
+            }
+          : {}),
+      }}
     >
       {children}
     </Drawer>

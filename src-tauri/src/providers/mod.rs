@@ -16,6 +16,7 @@ pub use models::{
 };
 pub use store::ProviderStore;
 
+pub(crate) use models::VISIBLE_PROVIDER;
 pub(crate) use operations::{normalize_api_base_url, validate_base_url};
 
 #[cfg(test)]

@@ -1,22 +1,22 @@
 # R Codex Codex 支持路线与 Gateway 诊断
 
-> 状态：active（最后核对 2026-11-08）
+> 状态：active（最后核对 2026-12-07）
 > 状态说明：I1e、I1f-0、I1f-1、I2 核心与 V3.1 信息模型已完成（2026-08-12）  
 > 依据：Cockpit Tools / CC Switch 的公开产品行为；实现独立完成，不复制其代码或凭据处理方式。
 
-Codex App 支持预研已于 2026-08-28 完成：当前只保留默认 App 打开入口，不把受管理 CLI 的 Provider/Gateway 运行实例边界扩展到官方桌面 App；默认 App 兼容路由经过本机 Gateway 的请求仍写入全局请求诊断账本。详见 [Codex App 支持预研](archive/codex-app-support-research.md)。
+当前产品只管理 R Codex 独立工作区。默认 App 仍可由用户直接打开或由 R Codex 提供打开入口，但不进入受管理实例、Provider、RouteSet、Gateway binding 或请求账本。旧默认 App 兼容路由和配置投影仅作为历史记录保留。详见 [独立工作区改造](designs/2026-09-21-isolated-only-product-plan.md)。
 
 ## 目标
 
 - 将 R Codex 建成以安全 Provider、受管理 Profile 和回环 Gateway 为核心的 Codex 本地控制面。
 - 优先让用户清楚知道“当前 Provider 是否可用、为什么失败、Gateway 实际做了什么”，再扩展官方账户与复杂协议转换。
-- 保持 API Key 与 OAuth 凭据不写入 SQLite、诊断记录、请求日志或普通配置文件。
+- API Provider Key 以 R Codex 自有 SQLite `provider_credentials` 为事实来源，不进入诊断记录、请求日志或普通配置文件；官方认证仍只属于受管理隔离环境。
 
 ## 对比与路线
 
 | 能力域 | Cockpit / CC Switch 已提供的参考 | R Codex 当前状态 | 建议阶段 |
 | --- | --- | --- | --- |
-| Provider、Profile 与 API Key | Provider 切换、预设、配置恢复 | 多 API Key、三种传输模式、Keychain、命名 Profile | 已完成基础；I1e 补连通性和能力结果 |
+| Provider、Profile 与 API Key | Provider 切换、预设、配置恢复 | 多 API Key、Gateway 传输、SQLite 凭据、命名 Profile | 已完成基础；I1e 补连通性和能力结果 |
 | Gateway | 本地服务、模型策略、请求日志、超时/重试、健康状态 | 回环 `/health`、`/models`、`/responses`、流式与基础用量 | I1e 诊断；I1f 稳定性/策略 |
 | Responses 兼容 | 原生透传和复杂 Chat 转换 | 透传完整；Chat 转换支持文本多消息与完整 SSE 生命周期 | I1f 扩展 tool/MCP/多轮 |
 | 用量与费用 | 请求日志、价格快照、按账户/模型统计 | 日/周/月本地请求和 Token；无价格表 | I1f 模型价格与详细日志 |
@@ -51,7 +51,7 @@ Gateway 首页显示最近诊断：时间、Provider、模型、路径、HTTP �
 
 ```text
 UI -> test_api_key_provider(provider_id)
-   -> ProviderStore 读取指定 Provider 的 Keychain key
+   -> ProviderStore 读取 R Codex SQLite provider_credentials 中的指定 Provider Key
    -> ConnectivityService 以固定 15 秒超时访问 Provider
    -> DiagnosticsStore 写入检测结果（单一写入者）
    -> UI 读取 ProviderConnectivityReport

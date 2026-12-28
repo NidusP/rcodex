@@ -122,7 +122,7 @@ Codex
 
 1. Gateway 先按 binding 做准入校验，再按 RouteSet 精确路由，不按模糊模型名猜 Provider。
 2. 公开模型 ID 与上游模型 ID 分离，请求下游改为上游 ID，响应再改回公开 ID。
-3. Provider API Key 只在 Gateway 内存和上游请求中出现，不进入 Codex 配置或客户端响应。
+3. Provider API Key 在上游请求时由 Gateway 注入。选中的登录 Key 额外写入 R Codex 隔离目录的 `auth.json`，用户也可主动复制到本机剪贴板；模型路由配置和客户端响应不包含密钥。
 4. 流式请求不经过 UI，不做无界缓冲，并保留上游取消、客户端断开和背压行为。
 5. 默认不自动重试生成请求，避免重复计费和重复副作用。
 6. usage 和诊断写入失败不能影响模型请求本身。

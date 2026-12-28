@@ -69,3 +69,16 @@
 - 根 AGENTS.md 新增「文档维护规则」节：新文档必须有状态标记且只落在指定位置、执行记录追加不另开新档、状态页条目上限（3 主条目 + 1 更早概览）、生命周期与批量归档、提交前 `check:all` 必跑。
 - `check-doc-links.mjs` 扩展：报告缺状态标记（索引类文件豁免，frontmatter 文档支持）、状态页交接条目超限；`--strict` 覆盖 active 失效 + 缺标记 + 状态页超限三类失败，可作 CI 门禁。
 - PASS：`check:docs` 缺标记 0、状态页 0 项；`--strict` exit 0；`check:all` 全绿。状态页交接已按新规则压缩为 3 主条目 + 更早概览。
+
+### 状态页交接压缩（2026-12-25）
+
+- **2026-12-25 暗色背景统一为标题栏实色**。暗色页面、卡片和默认表面使用 `#262626`。`check:ui`、`check:rust`、`build`、`ui-check` 和 `check:docs` 通过。见[设置页方案](designs/2026-11-20-settings-surface.md)。
+- **2026-12-25 暗色页面背景对齐系统窗口**。标题栏继续跟随系统，当时页面通过行内主题变量使用系统暗色窗口底色 `#1E1E1E`。`check:ui`、`check:rust`、`build`、`ui-check` 和 `check:docs` 通过。此底色随后调整为 `#262626`。见[设置页方案](designs/2026-11-20-settings-surface.md)。
+- **2026-12-25 系统标题栏跟随操作系统**：应用内亮色或暗色只改控制面页面。窗口原生主题回到跟随系统，窗口底色按系统明暗更新。`check:ui`、`check:rust`、`build`、`ui-check`、`check:docs` 通过。桌面标题栏需 commander 目视确认。未提交、未推送。
+- **2026-12-25 多 agent 管理可行性落档**：对照 CC Switch、Cockpit Tools、magpie 后确认，Claude Code、ZCode 等不能按现有 Codex 合同直接管起来。分析已写入[可行性落档](designs/2026-12-25-multi-agent-management-feasibility.md)。当前产品仍只管理 Codex，**0.1.9 不纳入**该项。未改代码。
+- **2026-12-25 渠道状态徽章跟随主题**：`.channel-row-title`、模型渠道列表和添加渠道菜单的状态徽章与 API 登录标记改用主题变量和强调色。先前暗色补丁困在窄屏媒体查询里，桌面仍显示固定浅色。`check:ui`、`build`、`ui-check`、`check:docs` 通过。见[设置页方案](designs/2026-11-20-settings-surface.md)。未提交、未推送。
+- **2026-12-25 候选版本改为 0.1.9**：确认 `v0.1.9` 未被 tag 或 GitHub Release 占用后，未发布候选从 0.1.10 改回 0.1.9。四个版本文件、Cargo.lock 与 0.1.9 自动发布说明已对齐；`check:docs` 通过。发布基线仍为 0.1.8。未提交、未推送。
+- **2026-12-25 设置页收口**：设置左栏去掉「模型渠道」，关于页显示当前 R Codex 版本。`check:ui`、`build`、`ui-check` 通过。品牌行模型渠道入口保留。见[设置页方案](designs/2026-11-20-settings-surface.md)。
+- **2026-12-25 Gateway 推荐端口**：设置页从后端读取默认端口并提示推荐 `43123`，端口输入禁用时仍显示原有原因。前端构建和浏览器夹具检查通过。原有端口设置见[设置页方案](designs/2026-11-20-settings-surface.md)。
+- **2026-12-07 P0-1 Rust 门禁收口**：GPT `client only` 参考探针正例保留推断 `wire_api`，新增缺少协议的拒绝回归；502 文案断言同步。`cargo fmt --check` 通过，`cargo test --lib --bins` 为 443 passed、0 failed、1 ignored。
+- **2026-12-07 文档合同同步**：默认 Codex 与 R Codex 独立工作区完全隔离；初始化时只读复制白名单非敏感配置；API Provider Key 统一以 R Codex 自有 SQLite `provider_credentials` 为事实来源。官网和主文档已同步。设置页后续增加选择性清理非活跃实例数据的切片。

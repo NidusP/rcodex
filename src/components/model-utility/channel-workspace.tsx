@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { Tooltip } from "@mantine/core";
 import {
   AlertTriangle,
   Layers3,
@@ -35,9 +35,14 @@ import {
   selectableProviderModels,
 } from "../model-labels";
 import { usageObservationLabel } from "../../workspace-surface";
+import {
+  channelShowsGptCodexReferenceHint,
+  connectivityStatusHint,
+  GPT_CODEX_REFERENCE_CHANNEL_HINT,
+} from "../../workspace-provider-eligibility";
 import { AddChannelDialog } from "./add-channel-dialog";
 import { ProviderModelExposureList } from "./provider-model-exposure-list";
-import { HintedButton } from "../hinted-button";
+import { ControlIconButton, HintedButton } from "../hinted-button";
 import { ControlDialog } from "../control-dialog";
 import { ControlDrawer } from "./drawer-layout";
 import { useAppState } from "../app-state";
@@ -53,16 +58,56 @@ function StatusBadge({
   provider: Provider;
   report?: ProviderConnectivityReport;
 }) {
-  const label = report ? connectivityLabels[report.status] : "未检测";
-  const tone = report?.status ?? "not_run";
-  const hint = report
-    ? `最近检测：${connectivityLabels[report.status]}${report.errorCode ? `，错误码 ${report.errorCode}` : ""}。`
-    : "尚未执行连通性检测。";
-  return (
-    <span className={`status-badge ${tone}`} title={hint}>
+  const gptReference = report
+    ? channelShowsGptCodexReferenceHint(report)
+    : false;
+  const label = !report
+    ? "未检测"
+    : gptReference
+      ? "可用"
+      : connectivityLabels[report.status];
+  const tone = gptReference ? "ready" : (report?.status ?? "not_run");
+  const hint = gptReference
+    ? GPT_CODEX_REFERENCE_CHANNEL_HINT
+    : connectivityStatusHint(report);
+  const badge = (
+    <span className={`status-badge ${tone}`}>
       <i aria-hidden="true" />
       {label}
+      {gptReference ? (
+        <span className="status-badge-reference-mark" aria-hidden="true">
+          ?
+        </span>
+      ) : null}
     </span>
+  );
+  if (!report) {
+    return (
+      <span className={`status-badge ${tone}`} title={hint}>
+        <i aria-hidden="true" />
+        {label}
+      </span>
+    );
+  }
+  return (
+    <Tooltip
+      label={hint}
+      multiline
+      maw={300}
+      withArrow
+      openDelay={200}
+      zIndex={520}
+      events={{ hover: true, focus: true, touch: true }}
+      classNames={{ tooltip: "control-tooltip" }}
+    >
+      <span
+        className="status-badge-hint-anchor"
+        tabIndex={gptReference ? 0 : undefined}
+        aria-label={gptReference ? hint : undefined}
+      >
+        {badge}
+      </span>
+    </Tooltip>
   );
 }
 
@@ -296,10 +341,8 @@ export function ProviderModelCatalogDrawer({
           <p className="empty-detail">
             尚未读取此渠道的模型目录。请点击更新渠道
           </p>
-          <HintedButton
-            className="icon-button"
+          <ControlIconButton
             type="button"
-            size="md"
             title="更新渠道"
             aria-label="更新渠道"
             disabled={Boolean(refreshDisabledReason)}
@@ -311,7 +354,7 @@ export function ProviderModelCatalogDrawer({
             ) : (
               <RefreshCw size={16} aria-hidden="true" />
             )}
-          </HintedButton>
+          </ControlIconButton>
         </div>
       ) : (
         <>
@@ -344,7 +387,7 @@ export function ProviderModelCatalogDrawer({
 
 /**
  * @component DeleteProviderDialog
- * @description 确认删除模型渠道及其系统凭据和本地记录。
+ * @description 确认删除模型渠道及其本地凭据和记录。
  */
 export function DeleteProviderDialog({
   provider,
@@ -375,7 +418,7 @@ export function DeleteProviderDialog({
         <div>
           <h2 id="delete-provider-title">删除 {provider.name}？</h2>
           <p id="delete-provider-copy">
-            系统凭据、本地用量、诊断记录和该模型渠道的 Gateway 设置都会移除。
+            本地密钥、用量、诊断记录和该模型渠道的 Gateway 设置都会移除。
           </p>
         </div>
         <div className="confirm-dialog-actions">
@@ -409,15 +452,15 @@ type ProviderListProps = {
   pendingKey: (key: string) => boolean;
   testingProviderId: string | null;
   onTest: (id: string) => Promise<void>;
+  onEdit: (providerId: string) => void;
   onDelete: (provider: Provider) => void;
   onViewModels: (providerId: string) => void;
-  onRename: (providerId: string, name: string) => Promise<boolean>;
   onRequestAdd: () => void;
 };
 
 /**
  * @component ProviderList
- * @description 模型渠道列表：检测、查看模型目录和删除。
+ * @description 模型渠道列表：编辑、检测、查看模型目录和删除。
  */
 export function ProviderList({
   providers,
@@ -427,22 +470,11 @@ export function ProviderList({
   pendingKey,
   testingProviderId,
   onTest,
+  onEdit,
   onDelete,
   onViewModels,
-  onRename,
   onRequestAdd,
 }: ProviderListProps) {
-  const [renameTarget, setRenameTarget] = useState<Provider | null>(null);
-  const [renameDraft, setRenameDraft] = useState("");
-  const renaming = renameTarget
-    ? (providers.find((provider) => provider.id === renameTarget.id) ??
-      renameTarget)
-    : null;
-  const renamePending = renaming
-    ? pendingKey(`provider:${renaming.id}`)
-    : false;
-  const renameName = renameDraft.trim();
-  const renameInvalid = !renameName || renameName.length > 80;
   if (providers.length === 0)
     return (
       <div className="empty-state provider-empty">
@@ -487,7 +519,7 @@ export function ProviderList({
               </div>
               <code>{provider.baseUrl}</code>
               <div className="provider-meta">
-                <span title="API Key 只显示遮罩状态，原文保存在系统凭据库。">
+                <span title="可在「编辑模型渠道」中更换或复制 API Key。">
                   {maskKey(provider.configured)}
                 </span>
                 <span>
@@ -554,36 +586,29 @@ export function ProviderList({
               className="provider-actions"
               aria-label={`${provider.name} 操作`}
             >
-              <HintedButton
-                className="icon-button provider-icon-action"
+              <ControlIconButton
                 type="button"
-                size="md"
-                aria-label="修改渠道名称"
+                aria-label="编辑模型渠道"
+                title="编辑模型渠道"
                 disabled={resourcePending}
                 disabledReason="正在处理该模型渠道，请稍候。"
-                onClick={() => {
-                  setRenameTarget(provider);
-                  setRenameDraft(provider.name);
-                }}
+                onClick={() => onEdit(provider.id)}
               >
                 <Pencil size={16} aria-hidden="true" />
-              </HintedButton>
-              <HintedButton
-                className="icon-button provider-icon-action"
+              </ControlIconButton>
+              <ControlIconButton
                 type="button"
-                size="md"
                 aria-label="查看支持模型"
                 disabled={isTesting}
                 disabledReason="正在探测该模型渠道，请稍候。"
                 onClick={() => onViewModels(provider.id)}
               >
                 <Layers3 size={16} aria-hidden="true" />
-              </HintedButton>
-              <HintedButton
-                className="icon-button provider-icon-action"
+              </ControlIconButton>
+              <ControlIconButton
                 type="button"
-                size="md"
                 aria-label={isTesting ? "正在更新渠道状态" : "更新渠道状态"}
+                title="更新渠道状态"
                 disabledReason={testReason}
                 disabled={Boolean(testReason)}
                 onClick={() => void onTest(provider.id)}
@@ -593,90 +618,22 @@ export function ProviderList({
                 ) : (
                   <RefreshCw size={16} aria-hidden="true" />
                 )}
-              </HintedButton>
-              <HintedButton
-                className="icon-button provider-icon-action danger"
+              </ControlIconButton>
+              <ControlIconButton
+                danger
                 type="button"
-                size="md"
-                title="删除模型渠道，并移除对应系统凭据和本地记录。"
+                title="删除模型渠道，并移除对应本地密钥和记录。"
                 aria-label="删除模型渠道"
                 disabledReason={mutationReason}
                 disabled={Boolean(mutationReason)}
                 onClick={() => onDelete(provider)}
               >
                 <Trash2 size={16} aria-hidden="true" />
-              </HintedButton>
+              </ControlIconButton>
             </div>
           </article>
         );
       })}
-      {renaming ? (
-        <ControlDialog
-          onClose={() => {
-            if (!renamePending) setRenameTarget(null);
-          }}
-          closeDisabled={renamePending}
-          size={460}
-          label={"修改 " + renaming.name}
-          className="control-dialog-confirm"
-        >
-          <form
-            className="launch-dialog"
-            aria-labelledby="rename-provider-title"
-            onSubmit={(event) => {
-              event.preventDefault();
-              if (renameInvalid || renamePending) return;
-              if (renameName === renaming.name) {
-                setRenameTarget(null);
-                return;
-              }
-              void onRename(renaming.id, renameName).then((saved) => {
-                if (saved) setRenameTarget(null);
-              });
-            }}
-          >
-            <div className="drawer-heading">
-              <h2 id="rename-provider-title">修改 {renaming.name}</h2>
-            </div>
-            <label className="launch-directory-field">
-              <span>渠道名称</span>
-              <input
-                value={renameDraft}
-                maxLength={80}
-                autoFocus
-                aria-label="渠道名称"
-                disabled={renamePending}
-                onChange={(event) => setRenameDraft(event.target.value)}
-              />
-            </label>
-            <p className="launch-dialog-copy">
-              正在运行的实例仍使用启动时的名称，下次启动才换上新名称。
-            </p>
-            <div className="confirm-dialog-actions">
-              <HintedButton
-                className="secondary-action"
-                type="button"
-                disabled={renamePending}
-                onClick={() => setRenameTarget(null)}
-              >
-                取消
-              </HintedButton>
-              <HintedButton
-                className="primary-action"
-                type="submit"
-                disabled={renamePending || renameInvalid}
-                disabledReason={
-                  renamePending
-                    ? "正在保存渠道名称。"
-                    : "名称不能为空，最长 80 个字符。"
-                }
-              >
-                {renamePending ? "正在保存…" : "保存"}
-              </HintedButton>
-            </div>
-          </form>
-        </ControlDialog>
-      ) : null}
     </div>
   );
 }

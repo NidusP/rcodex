@@ -101,6 +101,20 @@ async function openCatalog() {
   await click('[aria-label="Team Relay 操作"] [aria-label="查看支持模型"]');
   await waitFor(() => Boolean(document.querySelector('[aria-label="透出 vision-test-model"]')));
 }
+async function editChannel(name) {
+  const selector = `[aria-label="${name} 操作"] [aria-label="编辑模型渠道"]`;
+  await waitFor((target) => Boolean(document.querySelector(target)), selector);
+  await click(selector);
+  await waitFor(() => Boolean(document.querySelector('.edit-channel-dialog input[name="apiKey"]')));
+}
+async function fillChannelField(name, text) {
+  await evaluate((field) => {
+    const input = document.querySelector(`.edit-channel-dialog input[name="${field}"]`);
+    input.focus();
+    input.select();
+  }, name);
+  await call('Input.insertText', { text });
+}
 async function waitForProbe(modelId, expected) {
   await waitFor((id, text) => {
     const input = document.querySelector(`[aria-label="透出 ${id}"]`);
@@ -180,6 +194,83 @@ try {
       && spare.textContent.includes('不可用')
       && (blocked.getAttribute('aria-label') ?? '').includes('请先在模型渠道中选择要透出的模型');
   }));
+
+  await navigate('&channel-edit=1');
+  await evaluate(() => {
+    // Keep all fixture copies inside this page, away from the user's clipboard.
+    Object.defineProperty(navigator, 'clipboard', {
+      value: { writeText: async (text) => { window.fixtureCopy = text; } },
+    });
+  });
+  await click('.space-channel-entry');
+  await editChannel('Team Relay');
+  const copyKey = '.edit-channel-dialog [aria-label="复制 API Key"]';
+  const saveChannel = '.edit-channel-dialog button[type="submit"]';
+  assert('edit prefills the URL and keeps the saved key out of the form', await evaluate(() => {
+    const form = document.querySelector('.edit-channel-dialog');
+    const key = form.elements.apiKey;
+    return form.elements.baseUrl.value === 'https://relay.example.test/v1'
+      && key.value === '' && key.type === 'password' && key.placeholder.includes('留空');
+  }));
+  await click(copyKey);
+  await waitFor(() => document.documentElement.dataset.fixtureCopiedProviderId === 'provider-relay');
+  assert('saved key copy goes directly to the desktop for this channel', await evaluate(() =>
+    window.fixtureCopy === undefined && document.body.textContent.includes('API Key 已复制')));
+  await fillChannelField('baseUrl', 'invalid');
+  await click(saveChannel);
+  await waitFor(() => document.querySelector('.edit-channel-dialog [role="alert"]')?.textContent.includes('Base URL'));
+  await fillChannelField('baseUrl', 'https://edited.example.test/v1');
+  await click('.edit-channel-dialog [aria-label="复制 Base URL"]');
+  assert('copy uses the edited URL', await evaluate(() => window.fixtureCopy === 'https://edited.example.test/v1'));
+  await click(saveChannel);
+  await waitFor(() => !document.querySelector('.edit-channel-dialog'));
+  assert('retry updates only the address and clears stale connectivity', await evaluate(() => {
+    const row = document.querySelector('[aria-label="Team Relay 操作"]').closest('.provider-row');
+    return row.querySelector('code').textContent === 'https://edited.example.test/v1'
+      && row.textContent.includes('未检测') && document.documentElement.dataset.fixtureReplacedKey === 'false';
+  }));
+  await editChannel('Team Relay');
+  await fillChannelField('apiKey', 'fixture-draft');
+  await click(copyKey);
+  assert('copy prefers a typed replacement key and keeps it masked', await evaluate(() =>
+    window.fixtureCopy === 'fixture-draft' && !document.body.textContent.includes('fixture-draft')));
+  await call('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 });
+  await call('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 });
+  await waitFor(() => !document.querySelector('.edit-channel-dialog'));
+  await delay(220);
+  await editChannel('Team Relay');
+  assert('Escape returns to the list and discards the draft key', await evaluate(() =>
+    !document.querySelector('.edit-channel-dialog input[name="apiKey"]').value
+    && document.documentElement.dataset.fixtureReplacedKey === 'false'));
+  await fillChannelField('apiKey', 'fixture-replacement');
+  await click(saveChannel);
+  await waitFor(() => !document.querySelector('.edit-channel-dialog'));
+  assert('key-only edit submits a replacement', await evaluate(() =>
+    document.documentElement.dataset.fixtureReplacedKey === 'true'));
+
+  await editChannel('Spare Relay');
+  assert('missing key cannot be copied', await evaluate((target) => document.querySelector(target).disabled, copyKey));
+  await fillChannelField('apiKey', 'fixture-repair');
+  await click(saveChannel);
+  await waitFor(() => !document.querySelector('.edit-channel-dialog'));
+  assert('a channel with missing credentials can be repaired', await evaluate(() =>
+    !document.querySelector('[aria-label="Spare Relay 操作"] [aria-label="更新渠道状态"]').disabled));
+
+  await navigate('&channel-edit=1&copy-error=1');
+  await click('.space-channel-entry');
+  await editChannel('Primary API');
+  assert('running channel locks connection fields and allows copy and rename', await evaluate((target) => {
+    const form = document.querySelector('.edit-channel-dialog');
+    return form.elements.apiKey.readOnly && form.elements.baseUrl.readOnly
+      && !document.querySelector(target).disabled && !form.elements.name.readOnly;
+  }, copyKey));
+  await click(copyKey);
+  await waitFor(() => document.querySelector('.edit-channel-dialog [role="alert"]')?.textContent.includes('剪贴板'));
+  await fillChannelField('name', 'Renamed Relay');
+  await click(saveChannel);
+  await waitFor(() => Boolean(document.querySelector('[aria-label="Renamed Relay 操作"]')));
+  assert('a copy failure leaves the locked channel editable for a name change', await evaluate(() =>
+    !document.querySelector('.edit-channel-dialog') && !document.documentElement.dataset.fixtureReplacedKey));
   assert('no uncaught browser errors', pageErrors.length === 0, pageErrors);
   console.log(JSON.stringify({ passed: true, checks }, null, 2));
 } catch (error) {

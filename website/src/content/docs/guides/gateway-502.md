@@ -17,9 +17,9 @@ description: 识别本机回环代理、Gateway 和上游错误。
 | 上游 | Provider 返回 401、429、5xx 或不兼容响应 | 检查 Key、额度和协议能力 |
 | 历史 | 旧会话携带目标 Provider 无法复用的 item | 开启请求形状诊断，必要时新建会话 |
 
-## 为什么默认 App 要从 R Codex 启动
+## 为什么受管理实例要从 R Codex 启动
 
-兼容配置会持续指向 `127.0.0.1`，但绕过系统代理的 `NO_PROXY/no_proxy` 只存在于 R Codex 派发的那次进程环境。Finder 或 Dock 直开无法获得这组变量，因此系统代理可能把回环请求送往代理端口，形成空 502。
+隔离 CLI/App 使用自己的 `CODEX_HOME`、实例准入信息和 `127.0.0.1` Gateway。绕过系统代理的 `NO_PROXY/no_proxy` 只存在于 R Codex 派发的那次受管理进程环境。默认 App 直接打开时仍使用自己的环境，不属于这个工作区。
 
 ## 诊断隐私
 

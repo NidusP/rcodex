@@ -288,7 +288,7 @@ fn gpt_exposed_provider_can_join_workspace_without_report_wire_api() {
         connection
             .execute(
                 "UPDATE provider_connectivity_reports
-               SET wire_api=NULL, text_check='failed', error_code='gpt_codex_client_required'
+               SET wire_api='responses', text_check='failed', error_code='gpt_codex_client_required'
                WHERE provider_id='relay'",
                 [],
             )
@@ -337,6 +337,81 @@ fn gpt_exposed_provider_can_join_workspace_without_report_wire_api() {
         .find(|item| item.launch_preset_id == saved.id)
         .unwrap();
     assert_eq!(composition.api_key_provider_ids, vec!["relay"]);
+    let _ = std::fs::remove_dir_all(root);
+}
+
+#[test]
+fn gpt_reference_without_inferred_wire_cannot_join_workspace() {
+    let database = Database::in_memory();
+    seed_provider(&database, "relay", "relay-r1", "responses");
+    {
+        let connection = database.connection();
+        let connection = connection.lock().unwrap();
+        connection
+            .execute(
+                "UPDATE provider_connectivity_reports
+                 SET wire_api=NULL, text_check='failed', error_code='gpt_codex_client_required'
+                 WHERE provider_id='relay'",
+                [],
+            )
+            .unwrap();
+        connection
+            .execute(
+                "INSERT INTO provider_model_exposures
+                 (provider_id, upstream_model_id, exposed, updated_at)
+                 VALUES ('relay', 'gpt-4o', 1, 1)",
+                [],
+            )
+            .unwrap();
+    }
+    let root = std::env::temp_dir().join(format!("rcodex-gpt-no-wire-{}", Uuid::new_v4()));
+    let store = ManagedLaunchStore::for_test(
+        database,
+        root.clone(),
+        Arc::new(MemoryInstanceVault::default()),
+    );
+    let error = store
+        .create_exposed_test_preset(single_model_preset("relay", "gpt-4o", None))
+        .unwrap_err();
+    assert_eq!(error, "protocol_unconfirmed");
+    let _ = std::fs::remove_dir_all(root);
+}
+
+#[test]
+fn degraded_upstream_cannot_join_workspace_even_with_gpt_exposed() {
+    let database = Database::in_memory();
+    seed_provider(&database, "relay", "relay-r1", "responses");
+    {
+        let connection = database.connection();
+        let connection = connection.lock().unwrap();
+        connection
+            .execute(
+                "UPDATE provider_connectivity_reports
+                 SET status='degraded', wire_api=NULL, text_check='failed',
+                     error_code='upstream_http_error'
+                 WHERE provider_id='relay'",
+                [],
+            )
+            .unwrap();
+        connection
+            .execute(
+                "INSERT INTO provider_model_exposures
+                 (provider_id, upstream_model_id, exposed, updated_at)
+                 VALUES ('relay', 'gpt-4o', 1, 1)",
+                [],
+            )
+            .unwrap();
+    }
+    let root = std::env::temp_dir().join(format!("rcodex-degraded-{}", Uuid::new_v4()));
+    let store = ManagedLaunchStore::for_test(
+        database,
+        root.clone(),
+        Arc::new(MemoryInstanceVault::default()),
+    );
+    let error = store
+        .create_exposed_test_preset(single_model_preset("relay", "gpt-4o", None))
+        .unwrap_err();
+    assert_eq!(error, "protocol_unconfirmed");
     let _ = std::fs::remove_dir_all(root);
 }
 

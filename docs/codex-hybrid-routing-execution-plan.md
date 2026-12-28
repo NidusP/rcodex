@@ -1,8 +1,117 @@
 # Codex 混合模型路由执行计划
 
-> 状态：active（最后核对 2026-11-08）
-> 状态说明：2026-09-22 独立工作区改造已实施，自动化与浏览器夹具验证通过；真实 Codex 桌面/API 登录、会话导入恢复及 Windows 合同仍为发布前实机验收。历史默认 App 兼容入口已移除。
+> 状态：active（最后核对 2026-12-28）
+> 状态说明：独立工作区改造已实施，自动化与浏览器夹具验证通过；macOS 隔离 App 基础启动和隔离边界已由 commander 确认，真实 API 登录、会话导入恢复及 Windows 合同仍为发布前实机验收。历史默认 App 兼容入口已移除。
+> 当前边界：本计划中的默认 App 兼容、系统凭据库和 Keychain 段落属于历史执行记录，不属于当前产品合同。当前 API Provider Key 以 R Codex 自有 SQLite `provider_credentials` 为事实来源。
 <!-- doc-links-allow: src/surface.css, src/styles.css -->
+
+### 2026-12-28 补充 0.1.9 发布说明与回归复核
+
+- commander 确认本机开发环境简单试用通过，当前开发包可用。正式安装包升级、Windows 桌面和真实渠道专项按各自已有验收记录判定。
+- 更新 `.github/workflows/release.yml` 的 0.1.9 发布正文，说明编辑复制、诊断、运行偏好、端口、动态配色、升级回退边界及 Windows 实机状态。发布触发条件沿用现有流程。
+- `src-tauri/src/commands/gateway.rs` 将端口变更与启动实例及恢复网关互斥，再次保存当前端口直接返回。有活动实例或新端口占用时保留原配置。设置窗口显示实际可编辑状态，变更在下次启动实例时使用。
+- `src-tauri/src/providers/operations.rs` 和 `src-tauri/src/balance.rs` 拒绝过时修订写入密钥状态及余额。`src/use-app-controller.ts` 丢弃迟到的亮色查询结果。`src-tauri/src/commands/system.rs` 为缺少系统绘图接口的 macOS 使用回退底色。
+- `pnpm run check:all`、`pnpm run test:rust`（465 项通过、1 项本机数据夹具跳过）、`pnpm run ui-check`（68 项通过）、`pnpm run build`、官网检查和构建均通过。用 Node 22 与模拟 `gh` 从工作流原文预演 0.1.9 版本识别、发布正文与其他版本的发布参数。
+- 工作树保留本轮改动。正式安装包、应用内升级和 Windows 桌面仍待实机。需要撤回时复原本轮发布说明、状态保护及回归检查。数据库结构留在候选的第 29 版。
+
+### 2026-12-28 全屏启动加载跟随外观
+
+- 全屏启动加载在 `src/App.tsx` 读取页面底色，动画沿用主题的强调色阶。`scripts/workspace-ui-check.mjs` 覆盖已保存的强调色、加载时跟随系统切换明暗和正常收起遮罩。配色合同见[设置页方案](designs/2026-11-20-settings-surface.md)。
+- `pnpm run check:all`、`pnpm run build` 和 `pnpm run ui-check` 通过。浏览器夹具共 67 项，包括 4 项启动加载检查。桌面窗口可随候选包目视复验。
+- 如需回滚，撤销 `src/App.tsx` 的两处颜色属性改动及对应的四项检查。可重跑 `pnpm run ui-check`。
+
+### 2026-12-28：编辑与复制渠道地址和密钥
+
+- 目标与验收见[模型渠道编辑与复制](designs/2026-11-20-settings-surface.md)。解决仅能改名、旧渠道无法补录凭据的问题。保存和复制均由用户显式触发，保存不自动发起收费探测。
+- 完成：弹窗可编辑名称、地址和密钥，复制当前输入或已保存密钥。已存密钥由主进程直接写入剪贴板。空密钥保留原值，缺凭据可补录；运行实例锁定地址和密钥。更新保留协议和超时，清除旧检测结果与余额缓存并提示重新检测。旧检测按修订核验，不得回写新地址或清除新模型选择。
+- 代码：`src/components/model-utility/edit-channel-dialog.tsx`、`channel-drawer.tsx`、`channel-workspace.tsx`、`add-channel-dialog.tsx`、`src/use-app-controller.ts`、`src/codex-control.ts`、`src-tauri/src/commands/provider_clipboard.rs`、`commands/providers.rs`、`providers/`、`diagnostics.rs`、`connectivity.rs`、`codex_control/snapshot.rs`。夹具在 `src/dev-control-fixture.ts` 和 `scripts/model-exposure-ui-check.mjs`。
+- 验证：`pnpm run check:all`、`pnpm run build`、`pnpm run ui-check`（39 + 24 项）、`pnpm run test:rust`（452 + 1 + 11 项通过，1 项本机迁移夹具忽略）和 `pnpm --dir website build` 均通过。macOS 独立测试剪贴板使用模拟密钥通过。Windows 剪贴板模块单独交叉编译通过；完整 Windows 交叉编译因本机缺 Windows C SDK 的 `assert.h` 未完成，Windows 桌面运行待验证。未启动或重启 Tauri。
+- 回滚：撤销本条代码与文档改动即可，数据库结构没有迁移。已由用户替换的旧密钥需要重新录入。下一步 commander 在自己的开发窗口验证编辑和复制，后端仍是旧进程时自行重启 `pnpm run tauri:dev`。Windows 后续在实机验证系统剪贴板。
+
+### 2026-12-25：暗色背景表面统一为标题栏实色
+
+- 目的：暗色页面改成 `#1E1E1E` 后，系统标题栏实色仍是 `#262626`。commander 要求暗色主题背景统一到 `#262626`。
+- 合同：系统标题栏继续跟随操作系统。暗色页面、卡片、抽屉和默认表面统一 `#262626`。文字、边框、状态徽章和强调色保持原对比。悬停底色 `#323232`。不再用 `windowBackgroundColor` 的 `#1E1E1E` 作为暗色页面色。亮色仍跟系统亮色窗口底色。
+- 文件：`docs/designs/2026-11-20-settings-surface.md`、`src/App.css`、`src/use-app-controller.ts`、`src/dev-control-fixture.ts`、`src-tauri/src/commands/system.rs`、`scripts/workspace-ui-check.mjs`、`docs/ui-change-log.md`、`docs/CURRENT-STATE.md`、本计划。
+- 验证：`pnpm run check:ui`、`pnpm run check:rust`、`pnpm run build`、`pnpm run ui-check`、`pnpm run check:docs` 通过。`workspace-ui-check` 断言暗色 `body` 与渠道行为 `rgb(38, 38, 38)`。未启动或重启 Tauri。桌面窗口需 commander 目视确认。
+- 回滚：暗色背景改回 `#1E1E1E`，并恢复读取 `windowBackgroundColor`。
+- 下一步：commander 在已启动的 Dev 窗口刷新或等待热更新后，切到应用内暗色，确认页面与标题栏同为 `#262626`。窗口底衬要等自行重启 Dev 后才会用新的 Rust 回退色。
+
+### 2026-12-25：暗色页面背景对齐系统窗口底色
+
+- 目的：标题栏改为跟随系统后，暗色页面仍用 Mantine 默认 `#242424`，与 macOS 系统暗色窗口底色 `#1E1E1E` 不一致。Mantine 运行时注入的 CSS 变量会盖过 `App.css`。
+- 合同：系统标题栏继续跟随操作系统。暗色控制面页面背景使用系统暗色窗口底色。macOS 读取 `windowBackgroundColor`。前端先写回退色，再以行内 CSS 变量覆盖 Mantine。
+- 文件：`docs/designs/2026-11-20-settings-surface.md`、`src/App.css`、`src/use-app-controller.ts`、`src/dev-control-fixture.ts`、`src-tauri/src/commands/system.rs`、`src-tauri/src/lib.rs`、`src-tauri/Cargo.toml`、`src-tauri/Cargo.lock`、`scripts/workspace-ui-check.mjs`、`docs/ui-change-log.md`、`docs/CURRENT-STATE.md`、本计划。
+- 验证：`pnpm run check:ui`、`pnpm run check:rust`、`pnpm run build`、`pnpm run ui-check`、`pnpm run test:unit`、`pnpm run check:docs` 通过。`workspace-ui-check` 断言暗色 `body` 背景为 `rgb(30, 30, 30)`。未启动或重启 Tauri。桌面窗口需 commander 目视确认暗色页面与标题栏一致。
+- 回滚：去掉行内背景写入和 `get_system_window_background`，恢复 Mantine 默认暗色 `#242424`。
+- 下一步：commander 在已启动的 Dev 窗口切到应用内暗色。前端热更新或刷新后页面底色应变为 `#1E1E1E`；新的系统取色命令需自行重启 Dev 后生效。本机回退色与此前实测的系统暗色窗口底色相同。
+
+### 2026-12-25：系统标题栏跟随操作系统外观
+
+- 目的：暗色主题下标题栏与页面背景仍不一致。commander 决定标题栏跟系统外观走，不再按应用内主题去刷窗口。
+- 合同：控制面页面主题仍可选亮色、暗色或跟随系统。系统标题栏和窗口原生外观跟随操作系统。窗口底色只按系统明暗更新。
+- 文件：`docs/designs/2026-11-20-settings-surface.md`、`src/use-app-controller.ts`、`src/components/settings/settings-drawer.tsx`、`src/components/title-bar/title-bar.css`、`src-tauri/src/commands/system.rs`、`src-tauri/src/lib.rs`、`docs/ui-change-log.md`、`docs/CURRENT-STATE.md`、本计划。
+- 验证：`pnpm run check:ui`、`pnpm run check:rust`、`pnpm run check:docs`、`pnpm run build`、`pnpm run ui-check` 通过。未启动或重启 Tauri。桌面窗口需 commander 目视确认：系统亮色时标题栏保持浅色，即使页面切到暗色。
+- 回滚：恢复按应用内 `resolvedTheme` 调用 `set_window_background_color`，启动时写死白色窗口底色。
+- 下一步：commander 在已启动的 Dev 窗口切换应用内暗色，确认标题栏仍跟系统。
+
+### 2026-12-25：多 agent 管理可行性落档（不纳入 0.1.9）
+
+- 目的：对照 CC Switch、Cockpit Tools、magpie 的多 agent 管理方式，判断 Claude Code、ZCode 等是否可按 R Codex 的「多渠道聚合 + 隔离目录」来管。commander 要求先落档，0.1.9 不加这项。
+- 合同：当前产品仍只管理 Codex。本文是分析记录，不是实现合同。见 [多 agent 管理可行性](designs/2026-12-25-multi-agent-management-feasibility.md)。
+- 文件：`docs/designs/2026-12-25-multi-agent-management-feasibility.md`、`docs/CURRENT-STATE.md`、`AGENTS.md` 文档读取表、本计划。
+- 验证：只读分析与文档链接检查。未改代码，未做 Claude Code / ZCode 实机探针。未提交、未推送。
+- 回滚：删除该设计档，并去掉状态页与读取表中的对应条目。无数据库或运行目录影响。
+- 下一步：0.1.9 继续按 Codex 工作区收口。若以后启动第二 agent，先选客户端并补实机探针。
+
+### 2026-12-25：未发布候选版本改为 0.1.9
+
+- 目的：已发布基线是 0.1.8；`v0.1.9` 未被占用，未发布候选不应跳过该号。工作树原把四个版本文件和 Cargo.lock 写成 0.1.10。
+- 占用核对：本地 tag 仅到 `v0.1.3`；远端与 GitHub tag 为 `v0.1.0`–`v0.1.8`；GitHub Releases 公开列表最新为 `v0.1.8`；`v0.1.9` / `v0.1.10` 的 tag 与 Release API 均为 404。仓库内没有已发布的 0.1.9 占用记录；Cargo.lock 中的 `0.1.9` 属于第三方 crate 版本。
+- 合同：根目录 `package.json`、`website/package.json`、`src-tauri/Cargo.toml`、`src-tauri/tauri.conf.json` 与 Cargo.lock 的 `r-codex` 版本统一为 `0.1.9`。Release workflow 在版本等于 `0.1.9` 时写入自动发布说明。历史 0.1.8 基线引用保留。
+- 文件：`package.json`、`website/package.json`、`src-tauri/Cargo.toml`、`src-tauri/tauri.conf.json`、`src-tauri/Cargo.lock`、`.github/workflows/release.yml`、`docs/CURRENT-STATE.md`、本计划。
+- 验证：四个版本文件与 Cargo.lock `r-codex` 均为 `0.1.9`；版本文件与 workflow 中已无 `0.1.10`；`pnpm run check:docs` 通过（active 0、缺标记 0、状态页 0 项）。关于页夹具从 `package.json` 读取版本，未重跑 `ui-check`。未提交、未推送、未打包。2026-12-09 条目记录的是当时候选标签 0.1.10 下的验证环境修正，现时候选版本以本条为准。
+- 回滚：把上述版本文件、Cargo.lock `r-codex`、Release 说明和状态页候选号改回 `0.1.10`。不影响数据库或已发布的 0.1.8。
+- 下一步：commander 确认后提交并推送 `main`，由 CI 按 `0.1.9` 打包发布。GitHub Actions 尚未跑过当前工作树。
+
+### 2026-12-25：设置页去掉模型渠道入口，关于页显示产品版本
+
+- 目的：设置页不再提供模型渠道入口；关于页显示当前 R Codex 版本，并与本机 Codex CLI / App 版本分开。
+- 合同：设置左栏只保留外观、Codex 运行偏好、Gateway、关于。模型渠道仍从品牌行图标打开。关于页「R Codex 版本」在桌面读取当前应用版本，夹具回退到 `package.json`。
+- 文件：`docs/designs/2026-11-20-settings-surface.md`、`src/components/settings/settings-drawer.tsx`、`src/app-product-version.ts`、`scripts/workspace-ui-check.mjs`、`tsconfig.app.json`。
+- 验证：`pnpm run check:ui`、`pnpm run test:unit`、`pnpm run check:docs`、`pnpm run build`、`pnpm run ui-check` 通过。未启动 Tauri，未打包。桌面 `tauri:dev` 关于页需 commander 目视确认与当前应用版本一致。
+- 回滚：恢复设置左栏「模型渠道」及「打开模型渠道」按钮；关于页去掉「R Codex 版本」行。不影响数据库或 Gateway。
+
+### 2026-12-11：开发端口动态选择
+
+- 目的：开发环境的 5173 被其他项目占用时，`pnpm run tauri:dev` 仍能启动，并让 Vite 与 Tauri 使用同一个前端端口。
+- 实现：`scripts/tauri.mjs` 在 5173–5199 中选择可用端口，在 43124–43149 中选择开发 Gateway 端口；通过 `RCODEX_DEV_PORT` 传给 Vite，并把临时动态配置作为最后一个 `--config` 参数传给 Tauri，覆盖之前配置中的 `build.devUrl`。Vite 与 Tauri 使用同一个 `localhost` 地址。`RCODEX_DEV_PORT`、`RCODEX_GATEWAY_PORT` 可用于固定端口，起止范围也可通过对应环境变量调整。UI 夹具仍可用命令行 `--port` 固定到自己的端口。
+- 验证：端口选择、Tauri 临时 devUrl overlay 和 Vite 配置静态检查通过；受限执行环境无法让 Node 绑定开发监听端口，真实 Tauri 窗口需由 commander 再运行一次确认页面加载的是 R Codex。当前启动链路会输出最终 URL，例如 `http://localhost:5175`。
+- 回滚：恢复 Vite 的固定 5173、删除 `scripts/tauri.mjs` 的端口探测和动态 `TAURI_CONFIG`。不影响正式包端口 43123。
+
+### 2026-12-09：保护检测失败的已有工作区渠道
+
+- 目标：用户修改一个工作区时，其他已选渠道及模型不能因为检测失败、报告未加载或透出状态读取失败被前端自动移除。
+- 当前问题：`saveWorkspace` 在提交前按实时检测结果过滤全部已有渠道和模型；上游暂时失败时，修改其他模型或顺序可能把未操作的绑定一起保存为移除。
+- 合同：前端完整提交用户请求的渠道与模型；新增操作仍在入口校验。后端在事务中执行现有校验，未通过时保存失败、原配置保持不变；用户可以显式移除渠道后重试。
+- 验证：用浏览器夹具重现已有渠道不可用时编辑另一模型，断言提交中保留已有渠道且后端拒绝后原配置不变；回归现有添加、删除、排序和正常保存路径。
+- 实际验证：修复前新增夹具断言失败，修复后 `pnpm run ui-check` 通过，覆盖失败不改变渠道及模型、显式移除不可用渠道和其他空间保留。另在临时目录运行 Rust 定向测试，确认真实后端拒绝该保存且工作区记录不变；定向测试仅为本次临时验证，持久回归在 UI 夹具中。
+- 文件：`src/use-app-controller.ts`、`src/dev-control-fixture.ts`、`scripts/workspace-ui-check.mjs`。`pnpm run check:all` 和 `pnpm run build` 通过；开发服务保持运行。
+- 回滚：恢复前端保存前的渠道和模型过滤；不修改数据库或既有运行实例。
+
+### 2026-12-09：稳定 502 回归断言
+
+- 502 诊断消息测试改为检查已移除的固定说明，而不是排除默认 Gateway 端口号；上游 mock 使用随机端口，可能与该默认端口相同。真实上游地址和错误正文断言保持。
+- 验证：本地运行该定向测试和 Rust 格式检查；不改变运行时代码。
+
+### 2026-12-09：修正 0.1.10 发布验证环境
+
+- 目标：让发布前验证在干净检出目录中可执行，并继续在 macOS 与 Windows 上验证桌面端。
+- 问题：上一轮新加的 Release 验证任务使用 Linux，但没有准备桌面构建所需的系统库和 sidecar 占位文件；官网有独立的依赖锁文件，也没有在该任务中安装。此前本机验证通过不能证明该任务在 CI 上可运行。
+- 方案：复用现有 Test workflow 的 macOS/Windows 运行器和 sidecar 占位方式，分别安装根目录和官网依赖，再运行既有前端、Rust、文档和官网检查；0.1.10 发布说明写明数据库版本边界与 Windows 实机验收状态，不改变发布平台或自动发布条件。
+- 验收：检查 workflow 的依赖安装顺序、占位文件和平台矩阵；在隔离的干净目录尽可能复现安装和验证。GitHub Actions 结果需推送后才能确认。
+- 实际验证：macOS 临时干净目录分别以 `pnpm install --offline --frozen-lockfile` 安装桌面及官网依赖，准备 sidecar 占位后 `check:all`、`test:rust`、桌面构建及官网检查/构建均通过；Rust 使用既有编译缓存。模拟 `gh` 命令验证 0.1.10 发布说明包含 v29、旧版和 Windows 状态；没有执行真实发布。GitHub Actions 和 Windows 运行器尚未执行。
+- 回滚：恢复本次对 Release workflow 验证任务的修改；不改变产品数据或数据库版本。
 
 ### 2026-11-07：空间标签重排根因修复与彻底删除
 

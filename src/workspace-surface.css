@@ -163,7 +163,7 @@ grid-column: 2;
 
 .status-badge.unreachable,
 .status-badge.unauthorized {
-border-color: var(--mantine-color-red-3); color: var(--mantine-color-red-6); background: var(--mantine-color-default);
+border-color: var(--mantine-color-red-outline); color: var(--mantine-color-red-light-color); background: var(--mantine-color-red-light);
 }
 
 .detail-block.unreachable,
@@ -245,11 +245,7 @@ justify-self: start; width: fit-content;
 }
 
 .space-channel-entry {
-display: inline-flex; align-items: center; gap: 8px; flex: none; padding: 7px 12px; border: 1px solid var(--mantine-primary-color-light-hover); border-radius: 8px; color: var(--mantine-primary-color-filled); background: var(--mantine-color-default); font-weight: 700; cursor: pointer;
-}
-
-.space-channel-entry small {
-color: var(--mantine-color-dimmed); font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: .62rem; font-weight: 650;
+flex: none;
 }
 
 .channel-section-heading {
@@ -312,8 +308,25 @@ position: absolute; z-index: 12; top: calc(100% + 8px); right: 0; width: min(288
 padding: 6px 12px; border-bottom: 1px solid var(--mantine-color-default-border); color: var(--mantine-color-dimmed); font-size: 10px; font-weight: 600; letter-spacing: .12em; text-transform: uppercase;
 }
 
-.channel-add-menu button {
+.channel-add-menu button,
+.channel-add-menu .channel-menu-row {
 display: flex; align-items: center; justify-content: space-between; gap: 8px; width: 100%; padding: 8px 12px; border: 0; color: var(--mantine-color-text); background: transparent; font-weight: 500; text-align: left; cursor: pointer;
+}
+
+.channel-add-menu .channel-menu-row--disabled {
+opacity: .55; cursor: not-allowed; pointer-events: none; user-select: none;
+}
+
+.channel-add-menu .channel-choice-blocked {
+pointer-events: auto;
+}
+
+.channel-add-menu .channel-choice-blocked .channel-menu-row--disabled {
+pointer-events: none;
+}
+
+.channel-add-menu .channel-status-hint-anchor {
+display: inline-flex; cursor: help;
 }
 
 .channel-add-menu button span {
@@ -321,28 +334,28 @@ display: inline-flex; align-items: center; gap: 8px;
 }
 
 .channel-add-menu i {
-width: 6px; height: 6px; border-radius: 50%; background: #849495;
+width: 6px; height: 6px; border-radius: 50%; background: var(--mantine-color-dimmed);
 }
 
 .channel-add-menu i[data-tone="可用"] {
-background: #00c2d1;
+background: var(--mantine-primary-color-filled);
 }
 
 .channel-add-menu i[data-tone="认证失败"],
 .channel-add-menu i[data-tone="未配置"] {
-background: #d4534a;
+background: var(--mantine-color-red-filled);
 }
 
 .channel-add-menu i[data-tone="无法连接"] {
-background: var(--mantine-color-yellow-6);
+background: var(--mantine-color-yellow-filled);
 }
 
 .channel-add-menu i[data-tone="不可用"] {
-background: #d4534a;
+background: var(--mantine-color-red-filled);
 }
 
 .channel-add-menu small[data-tone="不可用"] {
-color: #b04c44;
+color: var(--mantine-color-red-light-color);
 }
 
 .channel-add-menu .disabled-hint {
@@ -360,7 +373,7 @@ border-color: var(--mantine-primary-color-filled); background: var(--mantine-col
 .channel-add-menu button:hover:not(:disabled),
 .channel-add-menu button.is-highlight,
 .channel-add-menu button[aria-selected="true"] {
-color: #0b6f78; background: rgba(14, 143, 154, .08);
+color: var(--mantine-primary-color-filled); background: var(--mantine-primary-color-light);
 }
 
 .calibration-grid {
@@ -521,6 +534,41 @@ display: grid;
 
 .channel-add-menu {
 z-index: 400;
+}
+
+/* Dark theme contrast for the home workspace and its calibration controls. */
+html[data-theme="dark"] .runtime-target-card:first-child {
+  border-color: var(--mantine-color-default-border);
+  background: var(--mantine-color-default);
+}
+
+html[data-theme="dark"] .runtime-target-heading > span,
+html[data-theme="dark"] .runtime-target-heading p,
+html[data-theme="dark"] .runtime-target-route > span,
+html[data-theme="dark"] .runtime-target-route small,
+html[data-theme="dark"] .calibration-field .rcodex-InputWrapper-label,
+html[data-theme="dark"] .calibration-field .rcodex-Select-label,
+html[data-theme="dark"] .calibration-field .rcodex-InputWrapper-description,
+html[data-theme="dark"] .calibration-field .rcodex-Select-description,
+html[data-theme="dark"] .calibration-field small {
+  color: #b2c0b9;
+}
+
+html[data-theme="dark"] .calibration-field,
+html[data-theme="dark"] .control-actions {
+  background: var(--mantine-color-default);
+}
+
+html[data-theme="dark"] .runtime-product-actions .text-button,
+html[data-theme="dark"] .runtime-target-actions .text-button,
+html[data-theme="dark"] .empty-detail,
+html[data-theme="dark"] .channel-lock-note {
+  color: #b5c3bc;
+}
+
+html[data-theme="dark"] .workspace-tab-delete,
+html[data-theme="dark"] .runtime-channel-chips .icon-button {
+  color: #b4c7bd;
 }
 
 @keyframes provider-spin {

@@ -87,7 +87,12 @@ fn relaunch_refreshes_owned_config_and_keeps_isolated_preferences() {
     let gateway = Url::parse("http://127.0.0.1:43123/v1").unwrap();
     let first =
         materialize_managed_codex_config(&root, "first", &gateway, false, &catalog).unwrap();
-    materialize_managed_app_config(&root, &first.profile_path).unwrap();
+    materialize_managed_app_config(
+        &root,
+        &first.profile_path,
+        &crate::managed_codex_config::CodexRuntimePreferences::default(),
+    )
+    .unwrap();
     let mut config: toml::Table = fs::read_to_string(root.join("config.toml"))
         .unwrap()
         .parse()
@@ -105,7 +110,12 @@ fn relaunch_refreshes_owned_config_and_keeps_isolated_preferences() {
     fs::write(root.join("config.toml"), toml::to_string(&config).unwrap()).unwrap();
     let second =
         materialize_managed_codex_config(&root, "second", &gateway, false, &catalog).unwrap();
-    materialize_managed_app_config(&root, &second.profile_path).unwrap();
+    materialize_managed_app_config(
+        &root,
+        &second.profile_path,
+        &crate::managed_codex_config::CodexRuntimePreferences::default(),
+    )
+    .unwrap();
     let config = fs::read_to_string(root.join("config.toml"))
         .unwrap()
         .parse::<toml::Table>()

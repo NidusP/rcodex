@@ -1,0 +1,259 @@
+/* 设置页：外框保留 drawer body 边距并撑满；只滚右侧内容，不滚整页。
+   覆盖 Mantine Drawer body 须带 rcodex- 前缀提高特异性。 */
+.rcodex-Drawer-body.control-drawer-body.settings-drawer-body {
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+}
+
+.settings-shell {
+  display: grid;
+  grid-template-columns: 200px minmax(0, 1fr);
+  grid-template-rows: minmax(0, 1fr);
+  gap: 0;
+  flex: 1 1 auto;
+  width: 100%;
+  min-height: 0;
+  border: 1px solid var(--mantine-color-default-border);
+  border-radius: 10px;
+  overflow: hidden;
+  background: var(--mantine-color-body);
+}
+
+.settings-nav {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-height: 0;
+  overflow: auto;
+  padding: 10px;
+  border-right: 1px solid var(--mantine-color-default-border);
+  background: var(--mantine-color-default);
+}
+
+.settings-nav-item {
+  display: block;
+  width: 100%;
+  padding: 9px 11px;
+  border: 0;
+  border-radius: 7px;
+  color: var(--mantine-color-text);
+  background: transparent;
+  font-size: 0.88rem;
+  font-weight: 600;
+  text-align: left;
+  cursor: pointer;
+}
+
+.settings-nav-item:hover {
+  background: var(--mantine-primary-color-light);
+}
+
+.settings-nav-item[aria-current="page"] {
+  color: var(--mantine-primary-color-filled);
+  background: var(--mantine-primary-color-light);
+}
+
+.settings-pane {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+  padding: 0;
+}
+
+.settings-pane-title {
+  flex: 0 0 auto;
+  padding: 18px 20px 0;
+}
+
+.settings-pane-content {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow: auto;
+  padding: 0 20px 28px;
+}
+
+.settings-pane-content > * + * {
+  margin-top: 12px;
+}
+
+.settings-pane h3 {
+  margin: 0;
+  font-size: 1rem;
+  font-weight: 700;
+}
+
+.settings-pane p {
+  margin: 0;
+  color: var(--mantine-color-dimmed);
+  font-size: 0.86rem;
+  line-height: 1.55;
+}
+
+.settings-pane dl {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 6px 14px;
+  margin: 4px 0 0;
+}
+
+.settings-pane dt {
+  color: var(--mantine-color-dimmed);
+  font-size: 0.78rem;
+}
+
+.settings-pane dd {
+  margin: 0;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 0.82rem;
+}
+
+.settings-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 4px;
+}
+
+.settings-gateway-form {
+  display: flex;
+  align-items: flex-end;
+  gap: 10px;
+  max-width: 28rem;
+}
+
+.settings-gateway-form .rcodex-NumberInput-wrapper {
+  flex: 1 1 auto;
+}
+
+.settings-appearance-list {
+  display: grid;
+  gap: 10px;
+}
+
+.settings-appearance-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 18px;
+  padding: 12px 14px;
+  border: 1px solid var(--mantine-color-default-border);
+  border-radius: 8px;
+  background: var(--mantine-color-default);
+}
+
+.settings-appearance-row strong {
+  display: block;
+  font-size: 0.88rem;
+  font-weight: 650;
+}
+
+.settings-appearance-row small {
+  display: block;
+  max-width: 34rem;
+  margin-top: 4px;
+  color: var(--mantine-color-dimmed);
+  font-size: 0.74rem;
+  line-height: 1.45;
+}
+
+.settings-appearance-select {
+  flex: 0 0 8.5rem;
+}
+
+.settings-appearance-color-row {
+  align-items: flex-start;
+}
+
+.settings-error {
+  color: var(--mantine-color-red-7);
+}
+
+.settings-pref-list {
+  display: grid;
+  gap: 10px;
+  margin-top: 4px;
+}
+
+.settings-pref-row {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 12px 14px;
+  border: 1px solid var(--mantine-color-default-border);
+  border-radius: 8px;
+  background: var(--mantine-color-default);
+}
+
+.settings-pref-title {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.settings-pref-row strong {
+  font-size: 0.88rem;
+  font-weight: 650;
+}
+
+.settings-pref-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 1px 6px;
+  border-radius: 999px;
+  font-size: 0.68rem;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+  line-height: 1.4;
+  cursor: help;
+}
+
+.settings-pref-badge.is-normalized {
+  color: var(--mantine-color-teal-8);
+  background: color-mix(in srgb, var(--mantine-color-teal-5) 18%, transparent);
+}
+
+.settings-pref-badge.is-locked {
+  color: var(--mantine-color-dimmed);
+  background: color-mix(in srgb, var(--mantine-color-gray-5) 22%, transparent);
+}
+
+.settings-pref-row small {
+  display: block;
+  margin-top: 4px;
+  color: var(--mantine-color-dimmed);
+  font-size: 0.74rem;
+  line-height: 1.45;
+}
+
+.settings-pref-select {
+  flex: 0 0 auto;
+  width: 7.5rem;
+}
+
+.settings-version-line {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 4px 12px;
+  margin: 0;
+}
+
+.settings-version-line dt {
+  color: var(--mantine-color-dimmed);
+  font-size: 0.74rem;
+}
+
+.settings-version-line dd {
+  margin: 0;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 0.78rem;
+}
+
+.settings-runtime-note {
+  font-size: 0.82rem;
+}

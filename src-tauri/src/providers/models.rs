@@ -10,7 +10,21 @@ use crate::secrets::ApiKey;
 #[cfg(test)]
 pub(super) const OPENAI_BASE_URL: &str = "https://api.openai.com/v1";
 pub(super) const PROVIDER_RECORD_COLUMNS: &str =
-    "id, name, base_url, secret_ref, is_default, transport_mode, configured, current_revision_id";
+    "id, name, base_url, secret_ref, is_default, transport_mode,
+     configured AND current_revision_id IS NOT NULL, current_revision_id";
+
+/// A legacy workspace can still reference a provider whose current revision is missing.
+/// Use the same scope for the channel list, editor and conditional writes.
+pub(crate) const VISIBLE_PROVIDER: &str = "current_revision_id IS NOT NULL
+    OR EXISTS (
+        SELECT 1 FROM launch_preset_api_providers binding
+        JOIN launch_presets workspace ON workspace.id = binding.launch_preset_id
+        WHERE binding.provider_id = api_key_providers.id AND workspace.deleted_at IS NULL
+    )
+    OR EXISTS (
+        SELECT 1 FROM launch_presets workspace
+        WHERE workspace.api_key_provider_id = api_key_providers.id AND workspace.deleted_at IS NULL
+    )";
 
 #[derive(Clone, Copy, Debug, Deserialize, Serialize, PartialEq, Eq)]
 #[serde(rename_all = "snake_case")]
@@ -82,7 +96,7 @@ pub struct UpdateProviderInput {
     #[serde(default)]
     pub api_key: Option<String>,
     #[serde(default)]
-    pub transport_mode: TransportMode,
+    pub transport_mode: Option<TransportMode>,
     #[serde(default)]
     pub gateway_timeout_settings: Option<ProviderGatewayTimeoutInput>,
 }
@@ -113,5 +127,5 @@ pub(super) struct ProviderRecord {
     pub(super) is_default: bool,
     pub(super) transport_mode: TransportMode,
     pub(super) configured: bool,
-    pub(super) current_revision_id: String,
+    pub(super) current_revision_id: Option<String>,
 }

@@ -40,19 +40,17 @@ pub async fn test_provider(
             .clone()
             .unwrap_or_else(|| upstream.base_url.clone());
         if mutable && (transport_mode != upstream.transport_mode || base_url != upstream.base_url) {
-            let _ = provider_store.update(
+            revision_id = provider_store.update_for_probe(
                 provider_id,
+                &revision_id,
                 crate::providers::UpdateProviderInput {
                     name: upstream.provider_name.clone(),
                     base_url,
                     api_key: None,
-                    transport_mode,
+                    transport_mode: Some(transport_mode),
                     gateway_timeout_settings: None,
                 },
-            );
-            if let Ok(next) = provider_store.upstream_for_provider(provider_id) {
-                revision_id = next.provider_revision_id;
-            }
+            )?;
         }
     }
     record_probe_calls(diagnostics_store, &upstream.provider_id, &execution.calls);

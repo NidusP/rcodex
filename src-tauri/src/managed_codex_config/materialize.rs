@@ -18,6 +18,11 @@ use super::io::{
     validate_profile_name, write_immutable_atomically, write_private_atomically_overwrite,
 };
 use super::preferences::ensure_collaboration_feature;
+#[cfg(test)]
+use super::runtime_prefs::APPROVAL_POLICY_ON_REQUEST;
+use super::runtime_prefs::{
+    apply_approval_policy, apply_codex_runtime_preferences, CodexRuntimePreferences,
+};
 use super::{
     INSTANCE_GATEWAY_ENV, INSTANCE_GATEWAY_HEADER, MANAGED_GATEWAY_DISPLAY_NAME,
     MANAGED_MODEL_PROVIDER_ID,
@@ -48,6 +53,7 @@ pub fn materialize_managed_codex_config(
         gateway_base_url,
         requires_openai_auth,
         catalog,
+        APPROVAL_POLICY_ON_REQUEST,
     )
 }
 
@@ -58,6 +64,7 @@ pub fn materialize_managed_codex_config_with_auto_review(
     gateway_base_url: &Url,
     requires_openai_auth: bool,
     catalog: &JsonValue,
+    approval_policy: &str,
 ) -> Result<MaterializedCodexConfig, String> {
     validate_profile_name(profile_name)?;
     validate_gateway_url(gateway_base_url)?;
@@ -78,6 +85,7 @@ pub fn materialize_managed_codex_config_with_auto_review(
             requires_openai_auth,
             &join_config_path(&codex_home, [catalog_name.as_str()]),
             default_model_id,
+            approval_policy,
         )?,
     )
 }
@@ -85,6 +93,7 @@ pub fn materialize_managed_codex_config_with_auto_review(
 pub fn materialize_managed_app_config(
     codex_home: &Path,
     profile_path: &Path,
+    runtime_prefs: &CodexRuntimePreferences,
 ) -> Result<(), String> {
     let codex_home = codex_home
         .canonicalize()
@@ -107,6 +116,8 @@ pub fn materialize_managed_app_config(
     } else {
         toml::Table::new()
     };
+    // Global runtime prefs after seed, before the immutable routing profile.
+    apply_codex_runtime_preferences(&mut config, runtime_prefs);
     let profile = std::str::from_utf8(&profile_bytes)
         .map_err(|_| "managed_app_profile_invalid".to_string())?
         .parse::<toml::Table>()
@@ -114,12 +125,10 @@ pub fn materialize_managed_app_config(
     // Keep preferences created inside R Codex while refreshing its launch snapshot.
     // The immutable profile belongs to this same isolated home.
     config.extend(profile);
-    // A missing policy is not the same as asking. Codex 0.162's TUI starts
-    // that case as granular with sandbox_approval disabled, so .git and
-    // network escalations are rejected without a prompt. extend() also keeps
-    // a previously written approvals_reviewer.
-    require_user_approval(&mut config);
-    ensure_collaboration_feature(&mut config);
+    // Re-apply after profile extend so home config and --profile stay aligned.
+    // Missing policy is not the same as asking on Codex 0.162 (granular reject).
+    apply_approval_policy(&mut config, &runtime_prefs.approval_policy);
+    ensure_collaboration_feature(&mut config, runtime_prefs.multi_agent_v2);
     let encoded =
         toml::to_string(&config).map_err(|_| "managed_app_config_encode_failed".to_string())?;
     write_private_atomically_overwrite(&config_path, encoded.as_bytes(), "managed_app_config")
@@ -172,6 +181,7 @@ fn render_profile(
     requires_openai_auth: bool,
     catalog_path: &Path,
     default_model_id: &str,
+    approval_policy: &str,
 ) -> Result<String, String> {
     let mut root = toml::Table::new();
     root.insert(
@@ -224,16 +234,8 @@ fn render_profile(
         toml::Value::Table(provider),
     );
     root.insert("model_providers".to_string(), toml::Value::Table(providers));
-    require_user_approval(&mut root);
+    apply_approval_policy(&mut root, approval_policy);
     toml::to_string(&root).map_err(|error| format!("managed_profile_encode_failed:{error}"))
-}
-
-fn require_user_approval(config: &mut toml::Table) {
-    config.insert(
-        "approval_policy".to_string(),
-        toml::Value::String("on-request".to_string()),
-    );
-    config.remove("approvals_reviewer");
 }
 
 fn validate_catalog(catalog: &JsonValue) -> Result<(), String> {

@@ -15,6 +15,7 @@ function looksFromClass(className?: string) {
   }
   if (
     value.includes("icon-button") ||
+    value.includes("control-icon-button") ||
     value.includes("circular-button") ||
     value.includes("window-close") ||
     value.includes("window-caption-btn") ||

@@ -12,7 +12,7 @@ use super::normalize_api_base_url;
 use super::store::ProviderStore;
 
 impl ProviderStore {
-    /// Load the active revision key for the API login in R Codex's own Codex home.
+    /// Load the active revision key for managed login or an explicit clipboard copy.
     /// The value is never returned through IPC.
     pub fn load_current_provider_key(
         &self,
@@ -27,8 +27,8 @@ impl ProviderStore {
                 "SELECT revision.secret_ref
                  FROM api_key_providers provider
                  JOIN api_key_provider_revisions revision
-                   ON revision.id=provider.current_revision_id
-                 WHERE provider.id=?1",
+                   ON revision.id=provider.current_revision_id AND revision.provider_id=provider.id
+                 WHERE provider.id=?1 AND provider.configured=1 AND revision.state='active'",
                 [provider_id],
                 |row| row.get(0),
             )
@@ -51,7 +51,9 @@ impl ProviderStore {
         let api_key = self.api_key_for_record(&record)?;
         Ok(GatewayUpstream {
             provider_id: record.id,
-            provider_revision_id: record.current_revision_id,
+            provider_revision_id: record
+                .current_revision_id
+                .ok_or("provider_revision_not_found")?,
             base_url: normalize_api_base_url(&record.base_url)?,
             api_key,
             provider_name: record.name,
@@ -66,7 +68,9 @@ impl ProviderStore {
         let api_key = self.api_key_for_record(&record)?;
         Ok(GatewayUpstream {
             provider_id: record.id,
-            provider_revision_id: record.current_revision_id,
+            provider_revision_id: record
+                .current_revision_id
+                .ok_or("provider_revision_not_found")?,
             base_url: normalize_api_base_url(&record.base_url)?,
             api_key,
             provider_name: record.name,

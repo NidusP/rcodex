@@ -11,6 +11,7 @@ mod isolated_auth;
 mod materialize;
 mod preferences;
 mod probe;
+mod runtime_prefs;
 
 #[cfg(test)]
 mod tests_catalog;
@@ -51,6 +52,9 @@ pub use preferences::{
     sync_default_codex_preferences,
 };
 pub use probe::{verify_catalog_models_with_codex, verify_managed_profile_with_codex};
+pub use runtime_prefs::{
+    normalize_approval_policy, CodexRuntimePreferences, APPROVAL_POLICY_ON_REQUEST,
+};
 
 pub(crate) use io::write_private_atomically_overwrite;
 

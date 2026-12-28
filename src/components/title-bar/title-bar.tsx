@@ -1,6 +1,6 @@
 import { Download, RotateCw, SunMoon } from "lucide-react";
 import { ColorPicker, ColorSwatch, Menu, Popover } from "@mantine/core";
-import { HintedButton } from "../hinted-button";
+import { ControlIconButton, HintedButton } from "../hinted-button";
 import { FORCE_APP_UPDATE_PREVIEW } from "../app-update";
 import { useAppState } from "../app-state";
 import { type ThemeMode } from "../../app-model";
@@ -22,9 +22,9 @@ export function ThemeControls() {
     <div className="titlebar-theme">
       <Menu position="bottom-end" withinPortal>
         <Menu.Target>
-          <HintedButton className="icon-button" type="button" title={"明暗：" + themeLabels[themeMode]} aria-label="明暗">
+          <ControlIconButton type="button" title={"明暗：" + themeLabels[themeMode]} aria-label="明暗">
             <SunMoon size={16} aria-hidden="true" />
-          </HintedButton>
+          </ControlIconButton>
         </Menu.Target>
         <Menu.Dropdown>
           {(Object.keys(themeLabels) as ThemeMode[]).map((mode) => (
@@ -79,8 +79,7 @@ export function AppUpdateButton() {
           ? "安装包已就绪"
           : "下载更新";
   return (
-    <HintedButton
-      className="icon-button"
+    <ControlIconButton
       type="button"
       title={title}
       aria-label="下载更新"
@@ -90,7 +89,7 @@ export function AppUpdateButton() {
       }}
     >
       <Download size={16} aria-hidden="true" />
-    </HintedButton>
+    </ControlIconButton>
   );
 }
 

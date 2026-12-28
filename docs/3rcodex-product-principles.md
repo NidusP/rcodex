@@ -1,17 +1,19 @@
 # R Codex 产品原理：独立工作区与多渠道模型
 
-> 状态：active（最后核对 2026-11-08）
+> 状态：active（最后核对 2026-12-07）
 
 > 2026-11-07 模型目录新增显式透出：偏好与图片证据分别保存，旧空间已选模型自动保留；新启动的看图能力只取当前渠道修订、模型、协议和探针版本的成功证据。取消透出须先移除未删除空间引用。旧模型族默认看图记录由[当前实施合同](designs/2026-11-07-model-exposure-image-probe.md)替代。
 
-> 当前合同：2026-10-04 独立工作区，schema v20。默认 App 兼容投影、原配置快照与原地会话修复全部取消；安全白名单偏好种子化仍保留。
+> 当前合同：2026-12-13 独立工作区，schema v29。默认 App 兼容投影、原配置快照与原地会话修复全部取消；隔离空间初始化时仍可按白名单复制少量非敏感偏好和指导文件。
 > [本次改造与验收](designs/2026-09-21-isolated-only-product-plan.md) 优先于下文历史设计中已取消的默认 App / 双入口条款；官方账户与订阅路由仍未开放。
 
 ## 1. 产品目标
 
 R Codex 只管理自己的 Codex 环境。主界面只有 R Codex 工作区：配置多个模型渠道，选择模型和一个 API 登录渠道，点击图标启动（hover「启动」）；可启动 App 或 CLI，不暴露默认/隔离双入口。
 
-模型渠道是全局资源，工作区引用一个或多个渠道及其模型，选择列表第一项为默认模型。一次启动固化配置与路由，运行期间不热改依赖。用户直接打开的 Codex 使用其原有配置，R Codex 不读取或接管。
+模型渠道是全局资源，工作区引用一个或多个渠道及其模型，选择列表第一项为默认模型。一次启动固化配置与路由，运行期间不热改依赖。用户直接打开的默认 Codex 与 R Codex 工作区是两套独立环境，R Codex 不接管或修改默认环境。
+
+隔离空间初始化时，R Codex 最多从默认 `~/.codex` 只读复制明确白名单内的非敏感偏好和指导文件。不会复制认证、API Key、Cookie、会话、MCP、模型路由、Electron 数据或运行状态；初始化之后两边不自动同步。
 
 Codex 的进程级 Provider 身份统一为 rcodex，真实渠道由 Gateway 按模型 ID 精确选择。登录渠道只用于 R Codex 环境的客户端 API 登录，不决定其他模型的请求凭据。
 
@@ -19,14 +21,14 @@ Codex 的进程级 Provider 身份统一为 rcodex，真实渠道由 Gateway 按
 
 ## 2. 不可妥协的产品承诺
 
-1. 不读取或修改原 Codex 的 config.toml、auth.json、Cookie、Electron 登录数据；只复制或同步明确白名单内的安全偏好、插件开关和指导文件，不复制认证、会话、MCP 或运行时数据；不提供清理或恢复向导。
-2. App/CLI 使用 R Codex 自有目录。App 重启复用稳定工作区，模型/目录/认证变化只作用于 R Codex。
-3. API 登录密钥来源于系统凭据库，仅可投影到 R Codex 自有 auth.json，原子更新和私有权限；不复制原账户令牌。
+1. 不修改默认 Codex 的 config.toml、auth.json、Cookie、Electron 登录数据、会话或运行状态。隔离目录初始化时可只读默认配置文件并复制白名单内的非敏感偏好和指导文件；仅在用户主动项目导入时只读源会话。不提供默认环境与隔离空间的运行态同步、清理或恢复向导。
+2. 受管理 App/CLI 使用 R Codex 自有目录。App 重启复用稳定工作区，模型、目录、认证和运行状态只作用于 R Codex。
+3. API Provider 的 API Key 以 R Codex 自有 SQLite `provider_credentials` 表为事实来源，按 Provider 修订精确读取；选定的登录 Key 仅额外投影到 R Codex 自有 auth.json，使用原子替换和私有权限。用户主动复制时由主进程直接写入本机剪贴板，控制面不取得已保存的密钥原文。不复制默认 Codex 的认证令牌。
 4. 每次启动固定路由与凭据修订，活动依赖锁定；第三方请求按精确渠道认证，原官方认证不得转发。
-5. 只提供显式、按项目、停机后的「我的 Codex → R Codex」单向复制；源不写入，不自动双向同步。
+5. 只提供显式、按项目、停机后的「我的 Codex → R Codex」单向复制；源不写入，不自动双向同步。项目会话导入与初始化偏好复制都只生成 R Codex 副本。
 6. 能力如实声明，失败明确，不自动改历史、换渠道、换模型或重试 POST。
 7. 网关仅监听本机回环。完整请求档案与普通诊断分离，正文不进入普通日志或全局状态。
-8. 真实桌面与 Windows 合同未验收时明确标注，不能由自动化夹具推定通过。
+8. Windows、签名/公证和未完成的真实 Provider 矩阵未验收时明确标注，不能由自动化夹具推定通过。macOS 隔离 App 基础启动与隔离边界已由 commander 确认。
 
 ## 3. 产品对象与边界
 
@@ -102,6 +104,8 @@ flowchart LR
   DIRECT["直接启动 Codex"] --> DEFAULT["默认 ~/.codex<br/>不经过受管理配置"]
 ```
 
+默认 Codex 与 R Codex 工作区各自拥有独立链路。初始化时的白名单复制和用户主动项目导入都只产生 R Codex 副本，不建立运行时共享状态。
+
 这形成两条彼此隔离的链路：
 
 - **控制面**：管理账户、Provider、模型、预设、修订、锁和实例状态；
@@ -109,9 +113,9 @@ flowchart LR
 
 ## 5. 显式启动与环境隔离
 
-R Codex 启动 App 时设置独立 CODEX_HOME、与该 home 相同的 CODEX_SQLITE_HOME、Electron 用户数据与真实可监督进程；CLI 使用自己的实例目录、Profile 和模型选择。隔离 App 不得再把活动对话库放到独立的 `managed-app-sqlite/<preset>`。生成配置只使用工作区事实与 R Codex 环境内偏好。版本/目录探针也使用独立临时目录。
+R Codex 启动 App 时设置独立 CODEX_HOME、与该 home 相同的 CODEX_SQLITE_HOME、Electron 用户数据与真实可监督进程；CLI 使用自己的实例目录、Profile 和模型选择。隔离 App 不得再把活动对话库放到独立的 `managed-app-sqlite/<preset>`。生成配置只使用工作区事实与 R Codex 环境内偏好。版本/目录探针也使用独立临时目录。默认 Codex 不参与受管理实例生命周期，也不会成为隔离空间的配置或路由来源。
 
-工作区保存 loginProviderId，单渠道默认选择该渠道，多渠道需指定。所选 Key 只写 R Codex 自有 auth.json，配置使用文件凭据存储。登录失败必须撤销本次绑定与运行锁。原 Codex 的登录与配置不参与流程。
+工作区保存 loginProviderId，单渠道默认选择该渠道，多渠道需指定。Provider API Key 从 R Codex 自有 SQLite `provider_credentials` 读取，所选登录 Key 只写 R Codex 自有 auth.json，配置使用文件凭据存储。登录失败必须撤销本次绑定与运行锁。默认 Codex 的登录与配置不参与流程。
 
 拒绝旧 compat_app/compat_cli 启动。schema v18 停用 R Codex 自有库中的历史兼容绑定、运行锁和运行记录，并增加模型选择的推理档位字段；不读取旧回执、不停止用户进程、不还原旧默认配置。关闭 R Codex 窗口不必然停止有活动绑定的 Gateway。
 
@@ -186,7 +190,7 @@ R Codex 仍然不能读取官方认证目录来提取 token，也不能把官方
 
 ### 6.5 第三方路由
 
-第三方模型请求必须在选择上游之前删除官方认证请求头，再从系统凭据库读取该路由固定引用的 API Key 修订。第三方 API Key 只存在于 R Codex 受信任后端和当前上游请求中，不进入 Codex 环境、命令行、模型目录或实例回执。
+第三方模型请求必须在选择上游之前删除官方认证请求头，再从 R Codex 自有 SQLite `provider_credentials` 读取该路由固定引用的 API Key 修订。选定的 API 登录 Key 额外写入 R Codex 自有隔离目录的 `auth.json`；请求按渠道精确取 Key，不写入命令行、模型目录或实例回执。
 
 Gateway 可以为明确支持的 Provider 执行 Chat Completions 到 Responses 的受限转换，但模型目录必须反映转换后的真实能力。首版 Chat 转换只声明文本能力，因而会在上游请求形成前移除 Codex 自动附带的工具定义；这不是删除对话内容。遇到无法表达的图像、实际工具回合或服务端历史引用时，返回稳定兼容性错误，不删除用户内容后继续，也不自动切换模型。
 
@@ -257,7 +261,7 @@ running / orphaned -> degraded
 
 ### 9.2 监督方式
 
-CLI 使用轻量 launcher 获取真实 CLI PID、启动身份和退出回执。实例密钥在启动时由主进程生成，哈希写入 SQLite，明文只存在内存和实例私有目录的一次性命名管道里，交给 Terminal 派生的 launcher；不写入钥匙串，launcher 也不再回退钥匙串。渠道 API Key 仍以系统凭据库为真源。App 启动需要解析真正的 Codex/ChatGPT App 进程，不能保存一次性系统启动器 PID。
+CLI 使用轻量 launcher 获取真实 CLI PID、启动身份和退出回执。实例密钥在启动时由主进程生成，哈希写入 SQLite，明文只存在内存和实例私有目录的一次性命名管道里，交给 Terminal 派生的 launcher；不写入钥匙串。渠道 API Key 以 R Codex 自有 SQLite `provider_credentials` 为真源。App 启动需要解析真正的 Codex/ChatGPT App 进程，不能保存一次性系统启动器 PID。
 
 R Codex 不为每个实例运行高频心跳。状态核验发生在：
 
@@ -337,7 +341,7 @@ Gateway 是共享的本机数据面，不再全局绑定单个 Provider。每个
 
 | 数据 | 允许位置 | 禁止位置 |
 | --- | --- | --- |
-| API Provider Key | 系统凭据库、当前请求内存；明确选择的登录 Key 可投影到 R Codex 自有 auth.json | SQLite、日志、前端、模型目录、命令行、原 Codex 环境 |
+| API Provider Key | R Codex 自有 SQLite `provider_credentials`、当前请求内存；明确选择的登录 Key 可投影到 R Codex 自有 auth.json | 默认 Codex 环境、日志、前端、模型目录、命令行 |
 | 官方认证文件 | 官方账户受管理 `CODEX_HOME`，仅由官方 Codex 读写 | R Codex 数据库、备份、导出、诊断、Gateway 持久化 |
 | 当前官方 Authorization | Codex 到 Gateway、Gateway 到允许的官方上游的当前请求内存 | 第三方请求、SQLite、日志、崩溃报告、指标标签 |
 | 实例密钥 | 启动进程内存、一次性命名管道、Codex 子进程环境；SQLite 只保存哈希 | 钥匙串、命令行、SQLite 明文、日志、UI |
@@ -391,9 +395,9 @@ OpenAI Docs 为自定义 Provider、OpenAI 认证、额外环境请求头和外�
 
 ## 15. 当前基线与后续验收
 
-schema v20、单一 R Codex 工作区、独立 API 登录、多渠道模型、稳定 App 会话根、单向项目导入、请求档案与旧兼容绑定退休已经实施。默认配置投影和原地修复已移除。自动化、浏览器验证及构建结果见[执行记录](codex-hybrid-routing-execution-plan.md)。
+schema v29、单一 R Codex 工作区、独立 API 登录、多渠道模型、稳定 App 会话根、单向项目导入、请求档案与旧兼容绑定退休已经实施。默认配置投影和原地修复已移除。自动化、浏览器验证及构建结果见[执行记录](codex-hybrid-routing-execution-plan.md)。
 
-剩余发布验收：真实桌面登录和系统凭据库授权；多模型新建、连续、恢复及回滚；导入后的原生列表可见性与续聊；Windows 打包、目录/凭据权限及启动合同；签名/公证。网关重启中途续流、外部附件搬运、源自定义数据库发现仍不在首版能力中。
+剩余发布验收：真实桌面登录和 R Codex 自有凭据存储授权；多模型新建、连续、恢复及回滚；导入后的原生列表可见性与续聊；Windows 打包、目录/凭据权限及启动合同；签名/公证。网关重启中途续流、外部附件搬运、源自定义数据库发现仍不在首版能力中。
 
 官方账户、订阅模型路由和未验证的目录能力继续关闭。历史默认 App 的压缩或模型实测不能替代新工作区验收。
 

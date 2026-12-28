@@ -1,7 +1,7 @@
 # Codex 混合模型路由详细设计
 
-> 状态：active（最后核对 2026-11-08）
-> 状态说明：独立工作区合同（2026-10-05），schema v22；官方订阅模型透传保持关闭
+> 状态：active（最后核对 2026-12-28）
+> 状态说明：独立工作区合同（2026-12-13），schema v29；官方订阅模型透传保持关闭
 > 日期：2026-08-25  
 > 产品依据：[R Codex 产品原理](3rcodex-product-principles.md)  
 > 当前代码：独立 App/CLI、多渠道 Gateway、独立 API 登录、按项目单向导入、请求档案已实施。默认 App 配置投影/恢复、原配置快照、原地历史修复和默认上游 fallback 已删除。
@@ -14,9 +14,15 @@
 
 - 配置、认证、SQLite 与 Electron 根都由 R Codex 独立拥有。启动与状态查询不访问原 Codex 配置或登录。
 - API 登录选择属于工作区 profile_options，版本化更新；只物化至 R Codex auth.json。所有受管理 Provider 身份为 rcodex。
+- [模型渠道编辑](designs/2026-11-20-settings-surface.md)仅改名走 `rename_api_key_provider`，更换地址或密钥走受实例锁保护的 `update_api_key_provider`。切换渠道修订时同一事务清理旧检测结果和余额缓存。用户点击复制后，`copy_provider_value` 由桌面端写系统剪贴板。复制已存密钥只提交渠道 ID，主进程按当前修订取值。复制编辑中的地址或新密钥仅使用输入值。原文不回传界面，命令只返回成功或脱敏错误。
+- 更新省略协议时沿用数据库中的渠道模式。旧空间仍引用的渠道即使缺少当前修订也可改名、编辑和补录凭据，写入前按渠道逻辑 ID 加锁并核对引用。空修订视为未配置，禁止从遗留引用读取密钥。无当前修订且没有未删除空间引用的渠道仍视为已删除。
+- 渠道检测结果必须属于检测开始时的当前修订；探针需要修正地址或协议时，以检测起点为条件创建新修订。目录、模型透出处理和报告写入前均核对修订，旧检测不能覆盖新渠道或修改其模型选择。修订变化时检测失败并提示重新检测。
+- 余额探测和未找到密钥后的状态写入使用同一修订约束。先前修订的探测或密钥读取结束后，只能更新其发起时对应的当前修订。
 - import_sessions_from_default 是唯一只读访问原会话的写入入口，目标为已经初始化的 R Codex 数据库；进程内与 launch_codex 互斥，后台线程事务复制，失败撤销新增行和文件。
 - schema v22 只更新 R Codex 自有库：停用自有兼容记录并保存每个模型选择的推理档位，同时将精确的系统启动方案名迁移为 `R Codex`，并创建 `provider_credentials` 保存用户重新录入的 Provider API Key；已运行的旧网关仅通过自有控制接口撤销对应兼容绑定，保留独立活动实例。网关恢复仅限独立 cli/managed_app，不接受兼容上游回退，不透传客户端认证头。运行时不访问系统凭据库，实例准入密钥也只保存引用和哈希。
 - 独立压缩模式为 LocalClient；旧 §8.2.1 默认 App remote_v2 是历史合同。本次没有本地压缩开关。
+
+本节之后关于默认 App 兼容投影、系统凭据库、Keychain、默认 `config.toml` 接管和双入口的章节均为历史决策记录，不属于当前产品合同。当前实现使用 R Codex 自有 SQLite `provider_credentials`，默认 App 与受管理独立工作区完全隔离。
 
 ## 1. 历史决策与架构背景
 
@@ -279,7 +285,7 @@ Codex 的 `model_catalog_json` 结构不是稳定的跨版本产品协议。物�
 
 - `instance_gateway_bindings(instance_id PK, route_set_revision_id, gateway_service_revision_id, instance_key_ref UNIQUE, instance_key_hash UNIQUE, state, created_at, revoked_at)`。
 
-`provider_credentials` 只保存 Provider API Key；`instance_gateway_bindings` 只保存实例密钥引用和高熵摘要。Provider API Key 仅在后端请求边界读入内存，实例密钥明文仅存在于当前启动进程、一次性 FIFO、Codex 子进程的 `RCODEX_INSTANCE_KEY` 环境和当前本机请求内存。
+`provider_credentials` 只保存 Provider API Key；`instance_gateway_bindings` 只保存实例密钥引用和高熵摘要。Provider API Key 在上游请求、隔离登录投影或用户主动复制时由后端读取，已存密钥的复制结果直接写入本机剪贴板。实例密钥明文仅存在于当前启动进程、一次性 FIFO、Codex 子进程的 `RCODEX_INSTANCE_KEY` 环境和当前本机请求内存。
 
 ### 6.5 资源锁扩展
 

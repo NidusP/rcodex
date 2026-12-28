@@ -9,9 +9,13 @@ use crate::codex_installation::resolve_codex_app_executable;
 use crate::codex_installation::resolve_codex_executable;
 #[cfg(target_os = "macos")]
 use crate::codex_installation::{codex_app_bundle_candidates, codex_app_bundle_from_cli};
-use crate::managed_codex_config::{read_bundled_catalog, sync_default_codex_preferences};
+use crate::managed_codex_config::{
+    read_bundled_catalog, sync_default_codex_preferences, CodexRuntimePreferences,
+};
 use crate::managed_launch::ManagedLaunchStore;
+use crate::settings::SettingsStore;
 use crate::special_models::{self, SpecialModelRoleSummary};
+use tauri::Manager;
 
 #[tauri::command]
 pub fn get_codex_special_model_roles() -> Result<Vec<SpecialModelRoleSummary>, String> {
@@ -297,11 +301,111 @@ pub fn open_isolated_codex_home(
     reveal_owned_directory(&home)
 }
 
+#[derive(serde::Serialize)]
+pub struct SystemWindowBackground {
+    r: u8,
+    g: u8,
+    b: u8,
+}
+
+fn fallback_window_background(dark: bool) -> (u8, u8, u8) {
+    if dark {
+        (38, 38, 38)
+    } else {
+        (255, 255, 255)
+    }
+}
+
+#[cfg(target_os = "macos")]
+fn macos_control_plane_background(dark: bool) -> (u8, u8, u8) {
+    use block2::RcBlock;
+    use objc2::{runtime::NSObjectProtocol, sel};
+    use objc2_app_kit::{NSAppearance, NSAppearanceNameAqua, NSColor, NSColorSpace};
+    use std::cell::Cell;
+
+    // Keep dark surfaces aligned with the painted title bar.
+    if dark {
+        return fallback_window_background(true);
+    }
+    let Some(appearance) = NSAppearance::appearanceNamed(unsafe { NSAppearanceNameAqua }) else {
+        return fallback_window_background(false);
+    };
+    // The bundle also targets macOS versions before this drawing API.
+    if !appearance.respondsToSelector(sel!(performAsCurrentDrawingAppearance:)) {
+        return fallback_window_background(false);
+    }
+    let sampled = Cell::new(fallback_window_background(false));
+    let block = RcBlock::new(|| {
+        let color = NSColor::windowBackgroundColor();
+        let srgb = NSColorSpace::sRGBColorSpace();
+        if let Some(rgb) = color.colorUsingColorSpace(&srgb) {
+            sampled.set((
+                (rgb.redComponent() * 255.0).round().clamp(0.0, 255.0) as u8,
+                (rgb.greenComponent() * 255.0).round().clamp(0.0, 255.0) as u8,
+                (rgb.blueComponent() * 255.0).round().clamp(0.0, 255.0) as u8,
+            ));
+        }
+    });
+    appearance.performAsCurrentDrawingAppearance(&block);
+    sampled.get()
+}
+
+pub(crate) fn system_window_background_rgb(dark: bool) -> (u8, u8, u8) {
+    #[cfg(target_os = "macos")]
+    {
+        macos_control_plane_background(dark)
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        fallback_window_background(dark)
+    }
+}
+
+pub(crate) fn apply_system_window_chrome(window: &tauri::WebviewWindow) -> Result<(), String> {
+    window
+        .set_theme(None)
+        .map_err(|error| format!("window_theme_follow_system_failed:{error}"))?;
+    let dark = matches!(window.theme(), Ok(tauri::Theme::Dark));
+    let (r, g, b) = system_window_background_rgb(dark);
+    window
+        .set_background_color(Some(tauri::window::Color(r, g, b, 255)))
+        .map_err(|error| format!("window_background_color_update_failed:{error}"))
+}
+
+#[tauri::command]
+pub fn set_window_background_color(app: tauri::AppHandle) -> Result<(), String> {
+    let window = app
+        .get_webview_window("main")
+        .ok_or_else(|| "main_window_unavailable".to_string())?;
+    apply_system_window_chrome(&window)
+}
+
+#[tauri::command]
+pub fn get_system_window_background(dark: bool) -> SystemWindowBackground {
+    let (r, g, b) = system_window_background_rgb(dark);
+    SystemWindowBackground { r, g, b }
+}
+
 #[derive(serde::Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct SyncManagedPreferencesInput {
     launch_preset_id: String,
     sections: Vec<String>,
+}
+
+#[tauri::command]
+pub fn get_codex_runtime_preferences(
+    settings_store: tauri::State<'_, SettingsStore>,
+) -> Result<CodexRuntimePreferences, String> {
+    settings_store.get_codex_runtime_preferences()
+}
+
+#[tauri::command]
+pub fn update_codex_runtime_preferences(
+    input: CodexRuntimePreferences,
+    settings_store: tauri::State<'_, SettingsStore>,
+) -> Result<CodexRuntimePreferences, String> {
+    settings_store.save_codex_runtime_preferences(input)
 }
 
 #[tauri::command]

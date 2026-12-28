@@ -12,6 +12,18 @@
   font-synthesis: none;
 }
 
+/* Dark surfaces match the painted system title bar (#262626). Text, borders,
+   and status colors stay on the existing contrast tokens. */
+:root[data-theme="dark"],
+:root[data-mantine-color-scheme="dark"] {
+  --rcodex-dark-background: #262626;
+  --mantine-color-body: var(--rcodex-dark-background);
+  --mantine-color-default: var(--rcodex-dark-background);
+  --mantine-color-default-hover: #323232;
+  --mantine-color-dark-6: var(--rcodex-dark-background);
+  --mantine-color-dark-7: var(--rcodex-dark-background);
+}
+
 * {
   box-sizing: border-box;
 }

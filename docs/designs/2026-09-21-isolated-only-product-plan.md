@@ -1,8 +1,8 @@
 # R Codex 独立 Codex 工作区：产品改造与验收
 
-> 状态：active（最后核对 2026-11-08）
+> 状态：active（最后核对 2026-12-07）
 
-> 决策已确认；代码、275 项后端测试、前端类型/构建、浏览器夹具验证与 macOS 应用包已完成。真实桌面合同仍需实机验收。  
+> 决策已确认；代码、后端测试、前端类型/构建、浏览器夹具验证与 macOS 应用包已完成。macOS 隔离 App 基础启动和隔离边界已由 commander 确认；Windows、签名/公证和真实 Provider 矩阵仍属于发布门。
 > 更新：2026-09-22  
 > 本合同取代默认 App / 隔离 App 双入口、默认配置投影、默认历史修复及本地压缩开关的旧方案。
 
@@ -10,7 +10,7 @@
 
 R Codex 只管理自己的一套 Codex 环境。用户配置多个模型渠道，选择可用模型及其中一个 API 登录渠道，然后点击启动图标。主按钮无文字，hover 为「启动」。界面只有「R Codex 工作区」，不再要求用户区分默认 App 与隔离 App。
 
-用户直接打开 Codex 时继续使用自己的环境。R Codex 的保存、状态查询、启动、停止和网关恢复均不得读取或改写用户原 config.toml、auth.json、Cookie 或 Electron 数据。源会话仅在用户主动选择导入时允许只读访问。
+用户直接打开的默认 Codex 与 R Codex 工作区完全隔离。默认 Codex 继续使用自己的环境，R Codex 不改写用户原 config.toml、auth.json、Cookie、会话、MCP、模型路由、Electron 数据或运行状态。隔离目录首次启动时可只读默认 `~/.codex` 的配置文件和指导文件，复制明确白名单内的非敏感偏好和指导文件，之后不自动同步。源会话仅在用户主动选择导入时允许只读访问。
 
 不做默认目录清理向导，也不自动还原旧版本曾经写入的兼容配置。重启新版本只切换产品启动路径，不表示历史写入已撤销。
 
@@ -19,14 +19,14 @@ R Codex 只管理自己的一套 Codex 环境。用户配置多个模型渠道�
 - 内部目标仅 managed_app / cli。Codex App 使用独立 CODEX_HOME、Electron 用户数据根和启动配置；`CODEX_SQLITE_HOME` 必须等于本次启动的 `CODEX_HOME`。macOS 受管理 App 的短路径在 Step 2 仍是 symlink（现状）；Step 5 目标是短真实目录，见归档专项。不得再把活动对话库放到 `managed-app-sqlite/<preset>`。CLI 使用独立实例目录，两个环境变量本来就是同一路径。归档修复见 [隔离 App 会话归档](../archive/designs/2026-10-02-isolated-app-thread-archive.md)。
 - macOS 为避免 Unix socket 路径超限，启动用短 `CODEX_HOME`（`.../r/<short-id>`）。当前实现仍是指向实例长目录的符号链接；Electron 归档不跟随 symlink，与 sqlite 长 `rollout_path` 字面不一致，隔离会话在拆库收回后仍可能无法归档。下一步是让短路径成为真实目录，见 [归档修复 Step 5](../archive/designs/2026-10-02-isolated-app-thread-archive.md)。Profile 仍写 `allow_symlinked_codex_home = true`，以免残留链接被沙箱拒绝。
 - 隔离 App 首次引导若选了非编程角色，Codex 会把 `composer-permission-mode-visibility` 写成 false。权限菜单于是只剩 Ask for approval，Change permissions 被禁用。受管理 App 每次启动都把这个开关写成 true。没有 `.codex-global-state.json` 时创建，并标上 `electron:onboarding-projectless-completed`，避免从未用过默认 Codex 时再进欢迎页。不写入非编程角色。
-- 新版 Codex 是否显示欢迎页，不看 `electron:onboarding-welcome-pending`。没有 ChatGPT 账号的桌面引导完成时间时，它只认 `electron:onboarding-projectless-completed`，或侧边栏里至少有一个工作区根目录。工作区根目录是已经打开过的项目文件夹，不是隔离目录，也不等于 `[projects]` 里的信任级别。默认目录通常靠这些项目路径跳过欢迎页；隔离目录不复制这些路径，所以空的新环境会被当成第一次使用。首次继承，以及之后同步「引导与权限偏好」时，只要默认目录已经用过，且来源没有显式写下这条新记录，就把隔离环境的 `electron:onboarding-projectless-completed` 写成 true。已经用过指欢迎待处理明确为关闭、已有主界面模式，或已有项目信任。不复制工作区根目录，不写入 `something_else` 或非编程角色。来源若已经写了这条记录，按原值复制，包括显式的 false。
+- 新版 Codex 是否显示欢迎页，不看 `electron:onboarding-welcome-pending`。没有 ChatGPT 账号的桌面引导完成时间时，它只认 `electron:onboarding-projectless-completed`，或侧边栏里至少有一个工作区根目录。工作区根目录是已经打开过的项目文件夹，不是隔离目录，也不等于 `[projects]` 里的信任级别。默认目录通常靠这些项目路径跳过欢迎页；隔离目录不复制这些路径，所以空的新环境会被当作第一次使用。初始化继承时，只要默认目录已经用过，且来源没有显式写下这条新记录，就把隔离环境的 `electron:onboarding-projectless-completed` 写成 true。已经用过指欢迎待处理明确为关闭、已有主界面模式，或已有项目信任。不复制工作区根目录，不写入 `something_else` 或非编程角色。来源若已经写了这条记录，按原值复制，包括显式的 false。
 - App 的会话根与工作区绑定，退出、重启后复用；每次启动重建不可变路由快照和准入绑定。登录、认证文件和历史对话不继承。每个隔离目录首次启动时，从用户默认 `~/.codex` 复制一次应用偏好和引导状态：`[desktop]`、`[features]`、插件开关、项目信任级别，以及 `electron:onboarding-*`、引导完成标记和主界面模式；同时复制用户根目录 `AGENTS.md`、`rules/` 和个人 `skills/`，保留隔离环境自带的 `.system` skills。不复制 MCP、marketplace、shell 环境、模型路由、Cookie、会话和草稿。复制后 R Codex 路由字段仍覆盖来源配置。之后隔离环境里的修改不再被默认目录覆盖。每次启动再把 `[features].multi_agent_v2` 写成布尔值 `true`。不保留嵌套表，也不写 `non_code_mode_only = false`：Codex 0.160 上那种写法会拿掉 `collaboration` 命名空间，`spawn_agent` 就不再是直接工具。 版本边界：Codex CLI `0.159.0-alpha.12.1` 只保留 `goals = true` 时，`spawn_agent` 仍是直接工具。从 `0.160.0` 起，嵌套表 `non_code_mode_only = false` 会拿掉整个 `collaboration` 命名空间；隔离配置因此必须写成布尔值 `true`。更早小版本未逐个复测。
 - 主界面提供「打开默认 Codex」。macOS 对与当前 Codex CLI 对应的应用包执行 `open -n`；Windows 商店走 `explorer.exe shell:AppsFolder`，散装走 `ChatGPT.exe`。都不传隔离 `--user-data-dir` 或工作区路径，并去掉隔离环境变量。隔离 App 仍在时，Finder 普通点击只会聚焦隔离窗口；这个入口另起默认实例。再次点击共享默认 Electron 数据目录，由应用自己的单实例锁回到已有默认窗口。
-- 查看实例按钮旁提供「打开CODEX_HOME目录」。隔离 App 的 CODEX_HOME 等同于默认环境的 `~/.codex`，存放 config.toml 和引导状态，不是应用包，也不是 Electron 用户数据目录。目录在该工作区首次启动后才存在；应用正在运行时仍可打开。前端只传启动方案 ID，后端核验目录属于 R Codex 实例根之后才交给访达。
+- 查看实例按钮旁提供「打开CODEX_HOME目录」。隔离 App 的 CODEX_HOME 是 R Codex 为该工作区创建的独立目录，存放隔离 config.toml 和引导状态，不是默认 Codex 的 `~/.codex`，也不是应用包或 Electron 用户数据目录。目录在该工作区首次启动后才存在；应用正在运行时仍可打开。前端只传启动方案 ID，后端核验目录属于 R Codex 实例根之后才交给访达。
 
 ### 设置继承清单
 
-隔离工作区创建时可从默认 Codex 生成一次设置快照；之后默认环境的变化不会覆盖隔离环境。官网和未来“同步设置”界面可按以下分组展示：
+隔离工作区创建时可从默认 Codex 生成一次设置快照；之后默认环境的变化不会覆盖隔离环境。官网和产品文档可按以下分组说明初始化继承范围：
 
 | 设置区域 | 默认继承 | 存储位置 | 说明 |
 | --- | --- | --- | --- |
@@ -40,7 +40,7 @@ R Codex 只管理自己的一套 Codex 环境。用户配置多个模型渠道�
 | Integrations / MCP | 否（默认） | `config.toml` `[mcp_servers]` | MCP 命令、环境变量、token、证书和本地路径可能执行本地程序或泄露凭据；需未来按服务器逐项导入，并在 UI 明确确认。 |
 | Integrations / Marketplaces | 否（默认） | `config.toml` `[marketplaces]` 与缓存 | 来源可能包含本地路径、Git 凭据和可安装代码；只保留 R Codex 自带 marketplace。 |
 | Models / Routing | 否 | R Codex 私有 Profile、RouteSet | 隔离实例必须使用 R Codex 的 Provider、模型目录、Gateway 和准入密钥；不复制默认模型路由或官方 Provider。 |
-| Account / Login | 否 | `auth.json`、Keychain、Electron 数据 | 不复制 OAuth、API Key、Cookie、登录数据库或账户身份。API Key 仅按 R Codex 工作区登录渠道写入 R Codex 自有 `auth.json`。 |
+| Account / Login | 否 | R Codex 自有 SQLite `provider_credentials`、`auth.json`、Electron 数据 | 不复制 OAuth、API Key、Cookie、登录数据库或账户身份。API Provider Key 只由 R Codex 自有 SQLite 保存，选定的登录 Key 额外写入 R Codex 自有 `auth.json`。 |
 | History / Sessions | 否 | SQLite、sessions、rollouts | 不复制历史对话、草稿、线程映射、浏览器会话或请求正文；项目导入是用户主动发起的独立单向流程。 |
 
 当前实现会继承界面偏好、个人 skills、`AGENTS.md` 和 `rules/`。Browser、Computer Use 和「Ask for approval」由隔离启动直接打开，不依赖用户是否用过默认 Codex。默认目录里关掉的同名插件不会盖住隔离开关。账号、Cookie 和运行时数据仍按上表隔离。
@@ -71,7 +71,7 @@ R Codex 只管理自己的一套 Codex 环境。用户配置多个模型渠道�
 - Computer Use 能控制本机 UI，首次 macOS 授权必须由 commander 完成；R Codex 不自动接受系统提示。回滚为删除 R Codex 生成的本地 MCP 节，插件开关可继续存在。
 - 错误广告推理档会被上游忽略或返回 400。UI 只允许模型族给出的验证档位；未来 Provider 特定能力资料可扩展同一验证表。schema 采用新增可空列，回滚代码后旧列仍可安全忽略。
 
-隔离工作区卡片提供「按清单同步设置」入口。用户可逐项选择 General、Appearance、引导与权限偏好、Plugins、个人指导文件和项目权限信任；操作只更新选择的安全白名单，不改变 R Codex 路由字段，也不复制登录、历史、MCP、marketplace、浏览器或 Computer Use 账号/运行时数据。同步是显式操作，可在首次继承之后再次执行。
+隔离工作区只在初始化时按白名单继承少量非敏感设置。General、Appearance、引导与权限偏好、Plugins、个人指导文件和项目权限信任都只写入隔离副本，不改变 R Codex 路由字段，也不复制登录、历史、MCP、marketplace、浏览器或 Computer Use 账号/运行时数据。初始化完成后，默认 Codex 的后续变化不会覆盖隔离环境。
 - 所有新会话 Provider 身份固定为 rcodex。工作区可选择多个渠道模型，Gateway 按稳定公共模型 ID 精确匹配上游地址与密钥；无默认渠道回退、无认证头透传。
 - 模型目录来自当前 Codex 的内置模板和工作区选择。读取版本/内置目录的探针也指定独立临时目录，清理继承的认证环境变量。每个第三方模型条目保留当前 Codex 要求的 `supported_reasoning_levels` 结构；没有已验证推理档位时写空数组且不写默认档位，不能通过删字段或复制 GPT 档位规避兼容性。生成目录按模型渠道名称、模型名称和公共模型 ID 稳定排序；`priority` 只反映目录顺序。默认模型另写入 R Codex 私有 Profile 的 `model` 字段，不能因为展示排序变化。R Codex 界面使用同一排序规则，但保存的首个模型仍是默认模型。
 - 启动前会以隔离目录校验生成的模型目录和 Profile。校验失败会写入该次隔离实例的私有 `startup.log`，记录阶段、退出状态、字节数和内容哈希；标准错误仅保存限长、去 URL 且去凭据后的摘要，不记录 Key、认证头、完整 URL 或请求正文。
@@ -83,9 +83,9 @@ R Codex 只管理自己的一套 Codex 环境。用户配置多个模型渠道�
 
 工作区保存 loginProviderId，只能指向已加入的渠道。单渠道可自动采用该渠道，多渠道必须明确选择；移除已选渠道时清除旧选择。变更使用版本校验和运行锁。
 
-启动时从系统凭据库读取所选渠道 Key，只写 R Codex CODEX_HOME/auth.json 的 OPENAI_API_KEY。文件为私有权限，原子替换，拒绝目标链接；配置指定文件凭据存储，避免共用默认登录。写入失败撤销本次启动绑定并释放锁。
+启动时从 R Codex 自有 SQLite `provider_credentials` 读取所选渠道 Key，只写 R Codex CODEX_HOME/auth.json 的 OPENAI_API_KEY。文件为私有权限，原子替换，拒绝目标链接；配置指定文件凭据存储，避免共用默认登录。写入失败撤销本次启动绑定并释放锁。
 
-这份登录用于客户端初始化。真正模型请求仍由 Gateway 按模型选择对应渠道 Key，不能把登录渠道 Key 当成所有渠道的凭据。除这份 R Codex 自有登录文件及原有受管理直连边界外，Key 不进入普通数据库、前端、日志或请求档案。
+这份登录用于客户端初始化。真正模型请求仍由 Gateway 按模型选择对应渠道 Key，不能把登录渠道 Key 当成所有渠道的凭据。除这份 R Codex 自有登录文件及 `provider_credentials` 表外，Key 不进入默认 Codex、前端、日志或请求档案。
 
 ## 4. 项目会话导入
 
@@ -109,7 +109,7 @@ R Codex 只管理自己的一套 Codex 环境。用户配置多个模型渠道�
 
 schema v18 只更新 R Codex 自有数据库：停用历史兼容绑定，释放对应运行锁，将旧兼容运行记录置为退出，并保存模型选择的推理档位；不读取旧回执、不检查其目录、不发送进程信号。网关恢复只接受独立 CLI/App 绑定。sidecar ready 带协议版本；已运行的旧网关通过控制接口撤销旧兼容绑定，无独立活动绑定时正常停止并在下次启动新版，有独立活动实例时保留其转发。该升级仅操作 R Codex 自有服务。旧配置仍在用户目录时不自行处理。
 
-保留模型渠道、模型目录、不可变路由、启动方案、系统凭据库、普通诊断、用量和工作区级完整请求档案。删除结束的受管理 App 实例时，删除其生命周期目录、专属 `CODEX_HOME`（含已对齐的对话索引）和 R Codex 专属 Electron 数据；若仍存在旧的 `managed-app-sqlite/<preset>` 残留目录，作为 best-effort 一并删除。CLI 只删除其生命周期目录。工作区级模型渠道/API Key、启动方案和请求档案不随单个实例删除。完整档案在运行诊断中单独开启、读取和清空；正文按阶段分页，不进入控制面全局状态。
+保留模型渠道、模型目录、不可变路由、启动方案、R Codex 自有 SQLite `provider_credentials`、普通诊断、用量和工作区级完整请求档案。删除结束的受管理 App 实例时，删除其生命周期目录、专属 `CODEX_HOME`（含已对齐的对话索引）和 R Codex 专属 Electron 数据；若仍存在旧的 `managed-app-sqlite/<preset>` 残留目录，作为 best-effort 一并删除。CLI 只删除其生命周期目录。工作区级模型渠道/API Key、启动方案和请求档案不随单个实例删除。完整档案在运行诊断中单独开启、读取和清空；正文按阶段分页，不进入控制面全局状态。
 
 网关伴随进程与 UI 生命周期分离：有活动绑定时关闭 R Codex 窗口不意味着网关退出。停用或删除运行实例仍遵循既有生命周期锁。
 

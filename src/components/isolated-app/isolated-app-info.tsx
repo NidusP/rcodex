@@ -15,7 +15,7 @@ import {
   type WorkspaceChannelRow,
   type WorkspaceInstanceTab,
 } from "../../workspace-surface";
-import { HintedButton } from "../hinted-button";
+import { ControlIconButton, HintedButton } from "../hinted-button";
 import { useAppState } from "../app-state";
 import { isModelExposed } from "../../model-exposure";
 import { compareWorkspaceOrder } from "../../workspace-order";
@@ -26,7 +26,8 @@ import {
 import {
   channelCanAddToWorkspace,
   exposedWorkspaceModels,
-  hasExposedGptWorkspaceModel,
+  workspaceChannelBlockReason,
+  workspaceChannelListStatus,
   workspaceModelCanJoin,
 } from "../../workspace-provider-eligibility";
 import {
@@ -50,16 +51,20 @@ type UsageView = {
   today: { requests: number };
   lastRequestAt: number | null;
 };
-type ConnectivityView = {
-  status: ConnectivityLabelStatus;
-  wireApi: "responses" | "chat_completions" | null;
+import type { WorkspaceProbeReport } from "../../workspace-provider-eligibility";
+
+type ConnectivityView = WorkspaceProbeReport & {
   models: Array<{
     upstreamModelId: string;
     displayName: string;
     ownedBy: string | null;
   }>;
 };
-type UtilityDrawerView = "credentials" | "instances" | "diagnostics";
+type UtilityDrawerView =
+  | "credentials"
+  | "instances"
+  | "diagnostics"
+  | "settings";
 
 /**
  * @component IsolatedAppBody
@@ -145,27 +150,35 @@ function IsolatedAppBody({
     .sort((left, right) => compareModelSortText(left.name, right.name))
     .map((provider) => {
       const report = connectivityByProvider[provider.id];
-      const protocolConfirmed =
-        report?.wireApi === "responses" || report?.wireApi === "chat_completions";
       const spaceExposures = exposuresByProvider[provider.id];
-      const exposedCount = exposedWorkspaceModels(spaceExposures).length;
       const exposureError = exposureErrorsByProvider[provider.id];
+      const exposedCount = exposedWorkspaceModels(spaceExposures).length;
       const selectable = channelCanAddToWorkspace({
         configured: provider.configured,
-        wireApi: report?.wireApi,
+        report: report ?? null,
         exposures: spaceExposures,
         exposureError,
         exposuresLoaded: spaceExposures !== undefined,
+      });
+      const blockReason = workspaceChannelBlockReason({
+        configured: provider.configured,
+        report: report ?? null,
+        exposures: spaceExposures,
+        exposureError,
+        exposuresLoaded: spaceExposures !== undefined,
+      });
+      const listStatus = workspaceChannelListStatus({
+        configured: provider.configured,
+        report: report ?? null,
+        selectable,
       });
       return {
         id: provider.id,
         label: provider.name,
         host: providerHost(provider.baseUrl),
-        statusLabel: report
-          ? connectivityLabels[report.status]
-          : provider.configured
-            ? "未检测"
-            : "未配置",
+        statusLabel: listStatus.statusLabel,
+        statusTone: listStatus.statusTone,
+        statusHint: listStatus.statusHint,
         discoveredModelCount: exposedCount,
         protocolLabel: protocolText(report?.wireApi),
         usageLabel: usageObservationLabel(
@@ -173,20 +186,7 @@ function IsolatedAppBody({
           usageByProvider[provider.id],
         ),
         disabled: !selectable,
-        disabledReason: !provider.configured
-          ? "请先补全此模型渠道的 API Key。"
-          : !selectable &&
-              !protocolConfirmed &&
-              exposedCount > 0 &&
-              !hasExposedGptWorkspaceModel(spaceExposures)
-            ? "请先检测此模型渠道并确认支持的协议。"
-            : exposureError
-              ? exposureError
-              : exposuresByProvider[provider.id] === undefined
-                ? "正在读取模型透出状态。"
-                : exposedCount === 0
-                  ? "请先在模型渠道中选择要透出的模型。"
-                  : undefined,
+        disabledReason: blockReason,
       };
     });
   const creating = pendingKey("preset:create");
@@ -256,32 +256,29 @@ function IsolatedAppBody({
   const openingDefault = pendingKey("default-codex");
   const spaceActions = (
     <>
-      <HintedButton
-        className="icon-button control-icon control-detail"
+      <ControlIconButton
+        className="control-icon control-detail"
         type="button"
-        size="md"
         title="实例详情"
         aria-label="实例详情"
         disabled
         disabledReason={releaseHold}
       >
-        <Info size={18} aria-hidden="true" />
-      </HintedButton>
-      <HintedButton
-        className="icon-button control-icon control-requests"
+        <Info size={16} aria-hidden="true" />
+      </ControlIconButton>
+      <ControlIconButton
+        className="control-icon control-requests"
         type="button"
-        size="md"
         title="请求记录"
         aria-label="请求记录"
         disabled
         disabledReason={releaseHold}
       >
-        <ScrollText size={18} aria-hidden="true" />
-      </HintedButton>
-      <HintedButton
-        className="icon-button control-icon control-folder"
+        <ScrollText size={16} aria-hidden="true" />
+      </ControlIconButton>
+      <ControlIconButton
+        className="control-icon control-folder"
         type="button"
-        size="md"
         title="打开隔离目录"
         aria-label="打开隔离目录"
         disabled={!preset || openingHome}
@@ -293,12 +290,11 @@ function IsolatedAppBody({
           if (preset) onOpenCodexHome(preset);
         }}
       >
-        <FolderOpen size={18} aria-hidden="true" />
-      </HintedButton>
-      <HintedButton
-        className="icon-button control-icon control-default"
+        <FolderOpen size={16} aria-hidden="true" />
+      </ControlIconButton>
+      <ControlIconButton
+        className="control-icon control-default"
         type="button"
-        size="md"
         title="打开默认 Codex"
         aria-label="打开默认 Codex"
         disabled={openingDefault}
@@ -307,8 +303,8 @@ function IsolatedAppBody({
         }
         onClick={onOpenDefaultCodex}
       >
-        <AppWindow size={18} aria-hidden="true" />
-      </HintedButton>
+        <AppWindow size={16} aria-hidden="true" />
+      </ControlIconButton>
       {deleteTarget ? (
         <WorkspaceDeleteDialog
           key={deleteTarget.id}
@@ -345,6 +341,7 @@ function IsolatedAppBody({
           cliReason="请先配置模型渠道和模型。"
           testingChannelId={null}
           onOpenChannels={() => onOpenUtility("credentials")}
+          onOpenSettings={() => onOpenUtility("settings")}
           onToggleModel={() => undefined}
           moreActions={spaceActions}
           onAddChannel={onAddProviderToNewWorkspace}
@@ -501,7 +498,7 @@ function IsolatedAppBody({
           .filter(
             (option) =>
               option.providerId === providerId &&
-              workspaceModelCanJoin(report?.wireApi, option.upstreamModelId),
+              workspaceModelCanJoin(report, option.upstreamModelId),
           )
           .map((option) => ({
             upstreamModelId: option.upstreamModelId,
@@ -516,7 +513,7 @@ function IsolatedAppBody({
                 (option) =>
                   option.providerId === providerId &&
                   option.upstreamModelId === model.upstreamModelId &&
-                  workspaceModelCanJoin(report?.wireApi, option.upstreamModelId),
+                  workspaceModelCanJoin(report, option.upstreamModelId),
               ),
           )
           .map((model) => ({
@@ -561,6 +558,7 @@ function IsolatedAppBody({
         }}
         testingChannelId={testingProviderId}
         onOpenChannels={() => onOpenUtility("credentials")}
+        onOpenSettings={() => onOpenUtility("settings")}
         onToggleModel={(providerId, upstreamModelId) =>
           onToggleModel(preset, providerId, upstreamModelId)
         }

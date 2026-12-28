@@ -202,8 +202,7 @@ pub fn run() {
             #[cfg(target_os = "macos")]
             macos_quit::install(app.handle().clone());
             if let Some(window) = app.get_webview_window("main") {
-                use tauri::window::Color;
-                let _ = window.set_background_color(Some(Color(255, 255, 255, 255)));
+                let _ = commands::apply_system_window_chrome(&window);
                 #[cfg(debug_assertions)]
                 {
                     let _ = window.set_title("R Codex Dev");
@@ -221,8 +220,13 @@ pub fn run() {
             // Codex's own history and from the control database so a large
             // request body cannot block ordinary settings/diagnostics writes.
             app.manage(ConversationArchive::open(&app_data_dir)?);
+            let settings_store = SettingsStore::from_database(database.clone());
+            let configured_gateway_port = crate::managed_gateway::gateway_listen_port_from(
+                settings_store.get_gateway_port()?,
+            );
             let managed_gateway_client =
-                ManagedGatewayClient::new(app_data_dir.clone(), database.path().to_path_buf())?;
+                ManagedGatewayClient::new(app_data_dir.clone(), database.path().to_path_buf())?
+                    .with_configured_port(configured_gateway_port);
             // The gateway waits for instance bindings. A lost control token with
             // the data port still occupied is reported later as unavailable;
             // setup must still open the window so the restart button can run.
@@ -252,7 +256,7 @@ pub fn run() {
                 database.clone(),
             ));
             app.manage(commands::ModelImageProbeJobs::default());
-            app.manage(SettingsStore::from_database(database));
+            app.manage(settings_store);
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
@@ -260,6 +264,8 @@ pub fn run() {
             cleanup_unavailable_gateway,
             restart_unavailable_gateway,
             gateway_status,
+            get_gateway_settings,
+            update_gateway_settings,
             list_api_key_providers,
             get_provider_usage_summary,
             conversation_archive_status,
@@ -284,6 +290,7 @@ pub fn run() {
             instance_conversation_summaries,
             clear_instance_diagnostics,
             create_api_key_provider,
+            copy_provider_value,
             select_default_api_key_provider,
             update_api_key_provider,
             rename_api_key_provider,
@@ -317,6 +324,10 @@ pub fn run() {
             delete_safe_codex_instances,
             open_codex_app,
             open_isolated_codex_home,
+            set_window_background_color,
+            get_system_window_background,
+            get_codex_runtime_preferences,
+            update_codex_runtime_preferences,
             sync_managed_preferences,
         ])
         .build(tauri::generate_context!())

@@ -100,7 +100,8 @@ function AppView() {
           pos="fixed"
           inset={0}
           zIndex={90}
-          loaderProps={{ color: "pink", type: "bars" }}
+          loaderProps={{ type: "bars" }}
+          overlayProps={{ color: "var(--mantine-color-body)" }}
         />
         {codexInstallation && !codexInstallation.installed ? (
           <CodexInstallationGate

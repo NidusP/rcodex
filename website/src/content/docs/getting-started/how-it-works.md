@@ -17,13 +17,16 @@ Codex 只看到工作区中的公共模型 ID。Gateway（本机网关）负责�
 | --- | --- | --- |
 | 控制面 | 管理 Provider、模型、启动方案、修订和诊断 | 不承载每个模型 token |
 | Gateway 数据面 | 接收回环请求、精确路由、协议转换和流式返回 | 不猜测 Provider，不自动换模型 |
-| 默认 App | 保留自己的认证、会话和历史 | 不成为 R Codex 管理的运行实例 |
+| 默认 App | 继续使用自己的认证、会话、历史和桌面数据 | 不使用 R Codex 独立工作区的路由或运行状态 |
+| R Codex 独立工作区 | 使用自己的 CODEX_HOME、会话库、Electron 数据和实例密钥 | 不写回默认 App 环境 |
 
 ## 为什么需要 Gateway
 
 Codex 一次只使用一个模型服务入口，而工作区可以同时接入多个 Provider。Gateway 将这些模型收敛到一个本机入口，再按公共模型 ID 选择真正的上游。
 
-单个 Provider 且支持 Responses 直连时，受管理 CLI 可以直连真实 Base URL；默认 App 兼容模式仍使用独立的 Gateway binding，以保持配置和诊断边界。
+所有受管理的 CLI 和 App 都经本机 Gateway 转发。默认 App 直接打开时仍使用自己的环境，不属于 R Codex 独立工作区。
+
+初始化独立空间时，R Codex 可以从默认 Codex 目录只读复制白名单非秘密配置。凭据、会话、Cookie、Electron 数据、MCP、模型路由和运行状态不会复制。
 
 ## 路由在什么时候固定
 

@@ -4,7 +4,7 @@ import type { DiscoveredModel, Provider } from "../../app-model";
 import { formatTime } from "../../app-model";
 import { imageProbeErrorHint, imageProbeLabel } from "../../model-exposure";
 import { useAppState } from "../app-state";
-import { HintedButton } from "../hinted-button";
+import { ControlIconButton, HintedButton } from "../hinted-button";
 import {
   catalogModelKind,
   catalogModelPurpose,
@@ -116,7 +116,7 @@ export function ProviderModelExposureList({
                         <Text size="xs" c={pending ? "dimmed" : state === "failed" ? "red" : state === "supported" ? "teal" : "dimmed"} role="status">
                           {pending ? "正在保存并检测…" : imageProbeLabel(state)}
                         </Text>
-                        <HintedButton
+                        <ControlIconButton
                           type="button"
                           aria-label={`刷新图片探针 ${model.upstreamModelId}`}
                           title="刷新图片探针，会发送一次图片请求"
@@ -124,8 +124,8 @@ export function ProviderModelExposureList({
                           disabledReason={probeReason}
                           onClick={() => void refreshModelImageProbe(provider.id, model.upstreamModelId)}
                         >
-                          <RefreshCw size={14} aria-hidden="true" />
-                        </HintedButton>
+                          <RefreshCw size={16} aria-hidden="true" />
+                        </ControlIconButton>
                       </Group>
                     ) : pending ? (
                       <Text size="xs" c="dimmed" role="status">

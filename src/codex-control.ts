@@ -344,6 +344,7 @@ const legacyErrorMessages: Record<string, string> = {
   managed_path_link_rejected: "R Codex 环境目录被替换为链接，已阻止启动以保护原 Codex。",
   managed_path_outside_owned_root: "R Codex 环境目录超出应用管理范围，已阻止操作。",
   configuration_in_use: "这份配置正在被运行中的隔离实例使用，停止该实例后才能修改。",
+  provider_revision_changed: "渠道配置已发生变化，请重新检测。",
   resource_operation_in_progress: "资源正在执行另一项配置操作，请稍后重试。",
   version_conflict: "Codex 启动方案已被更新，请刷新后再试。",
   launch_preset_not_found: "Codex 启动方案不存在或已被删除。",

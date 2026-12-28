@@ -11,6 +11,7 @@ mod instances;
 mod launch;
 mod model_exposure;
 mod official;
+mod provider_clipboard;
 mod providers;
 mod system;
 mod workspaces;
@@ -26,6 +27,6 @@ pub(crate) use providers::*;
 pub(crate) use system::*;
 pub(crate) use workspaces::*;
 
-/// A launch must not prepare or reopen the target while an import owns its files.
+/// Serialize instance launch with session import, workspace deletion and Gateway reconfiguration.
 pub(crate) static CODEX_LAUNCH_IMPORT_LOCK: tokio::sync::Mutex<()> =
     tokio::sync::Mutex::const_new(());

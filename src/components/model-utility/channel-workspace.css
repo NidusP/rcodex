@@ -158,7 +158,16 @@ margin-bottom: 7px;
 }
 
 .status-badge {
-padding: 4px 7px; border: 1px solid var(--mantine-color-default-border); color: #788981; background: var(--mantine-color-default);
+display: inline-flex; align-items: center; gap: 2px;
+padding: 4px 7px; border: 1px solid var(--mantine-color-default-border); color: var(--mantine-color-dimmed); background: var(--mantine-color-default);
+}
+
+.status-badge-hint-anchor {
+display: inline-flex; cursor: help;
+}
+
+.status-badge-reference-mark {
+margin-left: 1px; color: var(--mantine-primary-color-filled); font-weight: 800; cursor: help;
 }
 
 .status-badge i {
@@ -166,20 +175,20 @@ width: 6px; height: 6px; border-radius: 50%; background: currentColor;
 }
 
 .status-badge.ready {
-border-color: var(--mantine-primary-color-light); color: #19805d; background: #effaf4;
+border-color: var(--mantine-primary-color-light-hover); color: var(--mantine-primary-color-light-color); background: var(--mantine-primary-color-light);
 }
 
 .status-badge.degraded {
-border-color: var(--mantine-color-yellow-4); color: #a0712e; background: var(--mantine-color-default);
+border-color: var(--mantine-color-yellow-outline); color: var(--mantine-color-yellow-light-color); background: var(--mantine-color-yellow-light);
 }
 
 .status-badge.unreachable,
 .status-badge.unauthorized {
-border-color: var(--mantine-color-red-3); color: var(--mantine-color-red-6); background: var(--mantine-color-default);
+border-color: var(--mantine-color-red-outline); color: var(--mantine-color-red-light-color); background: var(--mantine-color-red-light);
 }
 
 .status-badge.not_run {
-color: #7d8c84;
+color: var(--mantine-color-dimmed);
 }
 
 .mode-pill {
@@ -338,6 +347,49 @@ color: #8b9991;
 align-items: stretch; flex-direction: column; gap: 12px;
 }
 
+/* Dark theme keeps provider identity and metadata readable against the card surface. */
+html[data-theme="dark"] .provider-title > strong {
+  color: #e4eee9;
+}
+
+html[data-theme="dark"] .provider-main code,
+html[data-theme="dark"] .provider-model-catalog-row code {
+  color: #b7c8bf;
+}
+
+html[data-theme="dark"] .provider-meta,
+html[data-theme="dark"] .provider-stats span,
+html[data-theme="dark"] .provider-stats small,
+html[data-theme="dark"] .provider-model-catalog-row small,
+html[data-theme="dark"] .provider-model-catalog-meta {
+  color: #aebcb5;
+}
+
+html[data-theme="dark"] .provider-advanced summary {
+  color: #a8c8b7;
+}
+
+html[data-theme="dark"] .provider-advanced summary:hover {
+  color: #7de0b5;
+}
+
+html[data-theme="dark"] .detail-block,
+html[data-theme="dark"] .check-grid span,
+html[data-theme="dark"] .discovered-model-summary {
+  background: color-mix(in srgb, var(--mantine-color-default) 88%, #101513);
+}
+
+html[data-theme="dark"] .detail-block-heading span,
+html[data-theme="dark"] .detail-block p,
+html[data-theme="dark"] .usage-period strong,
+html[data-theme="dark"] .usage-period span,
+html[data-theme="dark"] .usage-period small,
+html[data-theme="dark"] .usage-meta,
+html[data-theme="dark"] .empty-state,
+html[data-theme="dark"] .detail-note {
+  color: #aebcb5;
+}
+
 .provider-actions {
 justify-content: flex-start;
 }
@@ -467,23 +519,23 @@ display: inline-flex; align-items: center; justify-content: center; gap: 6px;
 }
 
 .status-badge.account-authorized {
-border-color: var(--mantine-primary-color-light); color: #19805d; background: #effaf4;
+border-color: var(--mantine-primary-color-light-hover); color: var(--mantine-primary-color-light-color); background: var(--mantine-primary-color-light);
 }
 
 .status-badge.account-authorizing,
 .status-badge.account-awaiting_user,
 .status-badge.account-verifying {
-border-color: #c8ddf3; color: #386890; background: #f1f7fd;
+border-color: var(--mantine-color-blue-outline); color: var(--mantine-color-blue-light-color); background: var(--mantine-color-blue-light);
 }
 
 .status-badge.account-needs_reauth,
 .status-badge.account-failed,
 .status-badge.account-protocol_incompatible {
-border-color: var(--mantine-color-red-3); color: var(--mantine-color-red-6); background: var(--mantine-color-default);
+border-color: var(--mantine-color-red-outline); color: var(--mantine-color-red-light-color); background: var(--mantine-color-red-light);
 }
 
 .status-badge.account-disconnected {
-color: #7d8c84;
+color: var(--mantine-color-dimmed);
 }
 
 .preset-model-editor .detail-block-heading {

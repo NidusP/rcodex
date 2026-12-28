@@ -180,7 +180,7 @@ fn create_uses_a_revision_scoped_secret_reference() {
 
     assert_eq!(
         record.secret_ref,
-        revision_secret_ref(&provider.id, &record.current_revision_id)
+        revision_secret_ref(&provider.id, record.current_revision_id.as_deref().unwrap())
     );
     assert_ne!(record.secret_ref, format!("provider:{}", provider.id));
     let stored: (String, String) = store
@@ -194,7 +194,10 @@ fn create_uses_a_revision_scoped_secret_reference() {
             |row| Ok((row.get(0)?, row.get(1)?)),
         )
         .unwrap();
-    assert_eq!(stored, (record.current_revision_id, record.secret_ref));
+    assert_eq!(
+        stored,
+        (record.current_revision_id.unwrap(), record.secret_ref)
+    );
     assert_eq!(vault.keys.lock().unwrap().len(), 1);
 }
 
@@ -213,7 +216,7 @@ fn active_revision_requires_its_exact_credential_reference() {
         .unwrap();
 
     let error = store
-        .upstream_for_revision(&record.current_revision_id)
+        .upstream_for_revision(record.current_revision_id.as_deref().unwrap())
         .err()
         .expect("legacy credential must not satisfy the revision lookup");
 
@@ -247,7 +250,7 @@ fn exact_revision_lookup_never_drifts_to_the_new_current_revision() {
                 name: "Relay".to_string(),
                 base_url: OPENAI_BASE_URL.to_string(),
                 api_key: Some("sk-second".to_string()),
-                transport_mode: TransportMode::GatewayPassthrough,
+                transport_mode: Some(TransportMode::GatewayPassthrough),
                 gateway_timeout_settings: None,
             },
         )
@@ -296,6 +299,84 @@ fn missing_key_is_marked_unconfigured_after_one_explicit_access() {
     assert_eq!(vault.load_count(), 1);
     assert!(store.upstream_for_provider(&provider.id).is_err());
     assert_eq!(vault.load_count(), 1);
+}
+
+#[test]
+fn editing_repairs_missing_credentials_and_reads_only_the_current_key() {
+    let vault = Arc::new(MemoryVault::default());
+    let store = ProviderStore::in_memory(vault.clone());
+    let provider = store.create(input("Relay", "old-key")).unwrap();
+    let old_ref = current_record(&store, &provider.id).secret_ref;
+    vault.clear(&old_ref).unwrap();
+    assert!(store.upstream_for_provider(&provider.id).is_err());
+    assert!(store.load_current_provider_key(&provider.id).is_err());
+
+    let saved = store
+        .update(
+            &provider.id,
+            UpdateProviderInput {
+                name: provider.name,
+                base_url: provider.base_url,
+                api_key: Some("new-key".to_string()),
+                transport_mode: None,
+                gateway_timeout_settings: None,
+            },
+        )
+        .unwrap();
+    assert!(saved.configured);
+    assert!(!serde_json::to_string(&saved).unwrap().contains("new-key"));
+    assert_eq!(
+        store
+            .load_current_provider_key(&provider.id)
+            .unwrap()
+            .expose(),
+        "new-key"
+    );
+    store.delete(&provider.id).unwrap();
+    assert!(store.load_current_provider_key(&provider.id).is_err());
+}
+
+#[test]
+fn editing_a_missing_revision_requires_a_live_workspace_reference() {
+    let vault = Arc::new(MemoryVault::default());
+    let store = ProviderStore::in_memory(vault.clone());
+    {
+        let connection = store.connection.lock().unwrap();
+        connection
+            .execute_batch(
+                "INSERT INTO api_key_providers
+                    (id, name, base_url, secret_ref, is_default, transport_mode, configured, created_at, updated_at)
+                 VALUES ('legacy', 'Legacy', 'https://legacy.example.test', 'unused', 0, 'gateway_chat_completions', 1, 1, 1),
+                        ('deleted', 'Deleted', 'https://deleted.example.test', 'deleted', 0, 'gateway_passthrough', 0, 1, 1);
+                 INSERT INTO launch_presets
+                    (id, name, credential_kind, api_key_provider_id, created_at, updated_at)
+                 VALUES ('workspace', 'Legacy', 'api_key', 'legacy', 1, 1);",
+            )
+            .unwrap();
+    }
+    let edit = || {
+        serde_json::from_value(serde_json::json!({
+            "name": "Repaired", "baseUrl": "https://relay.example.test/v1", "apiKey": "replacement"
+        }))
+        .unwrap()
+    };
+    assert!(store.update("deleted", edit()).is_err());
+    assert_eq!(store.list().unwrap().len(), 1);
+    assert!(
+        !store
+            .rename("legacy", "New name".into())
+            .unwrap()
+            .configured
+    );
+    assert!(store.load_current_provider_key("legacy").is_err());
+    assert_eq!(vault.load_count(), 0);
+    let saved = store.update("legacy", edit()).unwrap();
+    assert!(saved.configured);
+    assert_eq!(saved.transport_mode, TransportMode::GatewayChatCompletions);
+    assert_eq!(
+        store.load_current_provider_key("legacy").unwrap().expose(),
+        "replacement"
+    );
 }
 
 #[test]
@@ -399,6 +480,193 @@ fn deleting_provider_purges_local_usage_and_diagnostics() {
 }
 
 #[test]
+fn editing_connection_invalidates_probe_and_balance_only_for_that_provider() {
+    let store = ProviderStore::in_memory(Arc::new(MemoryVault::default()));
+    let first = store.create(input("First", "sk-first")).unwrap();
+    let second = store.create(input("Second", "sk-second")).unwrap();
+    {
+        let connection = store.connection.lock().unwrap();
+        for provider in [&first, &second] {
+            connection
+                .execute(
+                    "INSERT INTO provider_connectivity_reports
+                     (provider_id, checked_at, status, models_check, text_check)
+                     VALUES (?1, 1, 'ready', 'ready', 'ready')",
+                    [&provider.id],
+                )
+                .unwrap();
+            connection
+                .execute(
+                    "INSERT INTO provider_upstream_balances (provider_id, status, source)
+                     VALUES (?1, 'supported', 'fixture')",
+                    [&provider.id],
+                )
+                .unwrap();
+        }
+    }
+
+    store.rename(&second.id, "Renamed".to_string()).unwrap();
+    store
+        .update(
+            &first.id,
+            UpdateProviderInput {
+                name: first.name,
+                base_url: "https://new.example.test/v1".to_string(),
+                api_key: None,
+                transport_mode: Some(first.transport_mode),
+                gateway_timeout_settings: None,
+            },
+        )
+        .unwrap();
+    let connection = store.connection.lock().unwrap();
+    for table in [
+        "provider_connectivity_reports",
+        "provider_upstream_balances",
+    ] {
+        let remaining: String = connection
+            .query_row(
+                &format!("SELECT group_concat(provider_id) FROM {table}"),
+                [],
+                |row| row.get(0),
+            )
+            .unwrap();
+        assert_eq!(remaining, second.id);
+    }
+}
+
+#[test]
+fn an_old_probe_cannot_overwrite_an_edited_channel_or_its_models() {
+    use crate::diagnostics::{CheckStatus, ConnectivityStatus, DiagnosticsStore, ProbeSnapshot};
+    use crate::managed_launch::test_support::single_model_preset;
+    use crate::managed_launch::ManagedLaunchStore;
+
+    let database = Database::in_memory();
+    let store =
+        ProviderStore::from_database(database.clone(), Arc::new(MemoryVault::default())).unwrap();
+    let diagnostics = DiagnosticsStore::from_database(database.clone());
+    let provider = store.create(input("Relay", "first-key")).unwrap();
+    let revision = current_record(&store, &provider.id)
+        .current_revision_id
+        .unwrap();
+    {
+        let connection = store.connection.lock().unwrap();
+        connection
+            .execute(
+                "INSERT INTO provider_connectivity_reports
+             (provider_id, checked_at, status, models_check, text_check, wire_api)
+             VALUES (?1, 1, 'ready', 'ready', 'ready', 'responses')",
+                [&provider.id],
+            )
+            .unwrap();
+        connection.execute(
+            "INSERT INTO provider_model_exposures (provider_id, upstream_model_id, exposed, updated_at)
+             VALUES (?1, 'deepseek-chat', 1, 1)",
+            [&provider.id],
+        ).unwrap();
+    }
+    let root = std::env::temp_dir().join(format!("rcodex-probe-edit-{}", Uuid::new_v4()));
+    let launches = ManagedLaunchStore::for_integration_test(database, root.clone());
+    let preset = launches
+        .create_preset(single_model_preset(&provider.id, "deepseek-chat", None))
+        .unwrap();
+
+    store.rename(&provider.id, "Renamed".to_string()).unwrap();
+    let probe_revision = store
+        .update_for_probe(
+            &provider.id,
+            &revision,
+            UpdateProviderInput {
+                name: "Stale name".to_string(),
+                base_url: "https://old-probe.example.test/v1".to_string(),
+                api_key: None,
+                transport_mode: Some(TransportMode::GatewayPassthrough),
+                gateway_timeout_settings: None,
+            },
+        )
+        .unwrap();
+    assert_eq!(current_record(&store, &provider.id).name, "Renamed");
+    let old_record = current_record(&store, &provider.id);
+    store
+        .update(
+            &provider.id,
+            UpdateProviderInput {
+                name: "Renamed".to_string(),
+                base_url: "https://new.example.test/v1".to_string(),
+                api_key: Some("new-key".to_string()),
+                transport_mode: None,
+                gateway_timeout_settings: None,
+            },
+        )
+        .unwrap();
+    assert_eq!(
+        store.api_key_for_record(&old_record).err().as_deref(),
+        Some("provider_revision_changed")
+    );
+
+    let stale_update = store.update_for_probe(
+        &provider.id,
+        &probe_revision,
+        UpdateProviderInput {
+            name: "Stale name".to_string(),
+            base_url: "https://old.example.test/v1".to_string(),
+            api_key: None,
+            transport_mode: Some(TransportMode::GatewayPassthrough),
+            gateway_timeout_settings: None,
+        },
+    );
+    assert!(stale_update.is_err());
+    let snapshot = ProbeSnapshot {
+        status: ConnectivityStatus::Ready,
+        wire_api: Some("responses".to_string()),
+        confirmed_base_url: None,
+        model: None,
+        models: Vec::new(),
+        models_check: CheckStatus::Ready,
+        text_check: CheckStatus::Ready,
+        error_code: None,
+    };
+    assert!(diagnostics
+        .store_channel_probe(&provider.id, &probe_revision, &snapshot)
+        .is_err());
+    let failed_snapshot = ProbeSnapshot {
+        models_check: CheckStatus::Failed,
+        ..snapshot
+    };
+    assert!(diagnostics
+        .store_channel_probe(&provider.id, &probe_revision, &failed_snapshot)
+        .is_err());
+    assert!(diagnostics
+        .connectivity_report(&provider.id)
+        .unwrap()
+        .is_none());
+    let composition = launches
+        .compositions()
+        .unwrap()
+        .into_iter()
+        .find(|item| item.launch_preset_id == preset.id)
+        .unwrap();
+    assert_eq!(composition.models.len(), 1);
+    let record = current_record(&store, &provider.id);
+    assert_eq!(record.name, "Renamed");
+    assert_eq!(record.base_url, "https://new.example.test/v1");
+    assert_eq!(
+        store
+            .load_current_provider_key(&provider.id)
+            .unwrap()
+            .expose(),
+        "new-key"
+    );
+    let connection = store.connection.lock().unwrap();
+    let exposed: bool = connection.query_row(
+        "SELECT exposed FROM provider_model_exposures WHERE provider_id=?1 AND upstream_model_id='deepseek-chat'",
+        [&provider.id], |row| row.get(0),
+    ).unwrap();
+    assert!(exposed);
+    drop(connection);
+    let _ = std::fs::remove_dir_all(root);
+}
+
+#[test]
 fn updating_provider_persists_metadata_and_optionally_replaces_key() {
     let vault = Arc::new(MemoryVault::default());
     let store = ProviderStore::in_memory(vault.clone());
@@ -410,7 +678,7 @@ fn updating_provider_persists_metadata_and_optionally_replaces_key() {
                 name: "Renamed".to_string(),
                 base_url: "https://example.com/v1/".to_string(),
                 api_key: None,
-                transport_mode: TransportMode::GatewayPassthrough,
+                transport_mode: Some(TransportMode::GatewayPassthrough),
                 gateway_timeout_settings: None,
             },
         )
@@ -435,7 +703,7 @@ fn updating_provider_persists_metadata_and_optionally_replaces_key() {
                 name: "Renamed".to_string(),
                 base_url: "https://example.com/v1".to_string(),
                 api_key: Some("sk-replaced".to_string()),
-                transport_mode: TransportMode::GatewayPassthrough,
+                transport_mode: Some(TransportMode::GatewayPassthrough),
                 gateway_timeout_settings: None,
             },
         )
@@ -518,7 +786,7 @@ fn provider_create_commits_gateway_settings_in_the_same_database_transaction() {
                 name: "Invalid".to_string(),
                 base_url: OPENAI_BASE_URL.to_string(),
                 api_key: Some("sk-must-not-write".to_string()),
-                transport_mode: TransportMode::GatewayPassthrough,
+                transport_mode: Some(TransportMode::GatewayPassthrough),
                 gateway_timeout_settings: Some(ProviderGatewayTimeoutInput {
                     connect_seconds: 0,
                     first_byte_seconds: 20,
@@ -547,7 +815,7 @@ fn name_only_update_keeps_the_current_revision() {
                 name: "Renamed".to_string(),
                 base_url: provider.base_url,
                 api_key: None,
-                transport_mode: provider.transport_mode,
+                transport_mode: Some(provider.transport_mode),
                 gateway_timeout_settings: None,
             },
         )
@@ -583,7 +851,7 @@ fn rename_is_allowed_while_a_runtime_lock_blocks_key_changes() {
                 name: "Blocked".to_string(),
                 base_url: provider.base_url,
                 api_key: Some("sk-new".to_string()),
-                transport_mode: provider.transport_mode,
+                transport_mode: Some(provider.transport_mode),
                 gateway_timeout_settings: None,
             },
         )
@@ -606,7 +874,7 @@ fn runtime_lock_blocks_provider_writes_but_not_an_unrelated_provider() {
             name: "Blocked".to_string(),
             base_url: locked.base_url.clone(),
             api_key: Some("sk-blocked".to_string()),
-            transport_mode: locked.transport_mode,
+            transport_mode: Some(locked.transport_mode),
             gateway_timeout_settings: None,
         },
     ) {
@@ -627,7 +895,7 @@ fn runtime_lock_blocks_provider_writes_but_not_an_unrelated_provider() {
                 name: "Changed".to_string(),
                 base_url: unrelated.base_url,
                 api_key: Some("sk-unrelated-new".to_string()),
-                transport_mode: unrelated.transport_mode,
+                transport_mode: Some(unrelated.transport_mode),
                 gateway_timeout_settings: None,
             },
         )
@@ -664,7 +932,7 @@ fn updating_provider_restores_the_previous_key_when_sqlite_rejects_metadata() {
             name: "Renamed".to_string(),
             base_url: OPENAI_BASE_URL.to_string(),
             api_key: Some("sk-replaced".to_string()),
-            transport_mode: TransportMode::GatewayPassthrough,
+            transport_mode: Some(TransportMode::GatewayPassthrough),
             gateway_timeout_settings: None,
         },
     ) {
@@ -719,7 +987,7 @@ fn failed_secret_compensation_marks_the_operation_for_recovery() {
             name: "Renamed".to_string(),
             base_url: provider.base_url,
             api_key: Some("sk-replaced".to_string()),
-            transport_mode: TransportMode::GatewayPassthrough,
+            transport_mode: Some(TransportMode::GatewayPassthrough),
             gateway_timeout_settings: None,
         },
     ) {
@@ -839,7 +1107,7 @@ fn startup_recovery_reclaims_retired_secret_after_committed_update() {
                 name: "Updated".to_string(),
                 base_url: provider.base_url,
                 api_key: Some("sk-second".to_string()),
-                transport_mode: provider.transport_mode,
+                transport_mode: Some(provider.transport_mode),
                 gateway_timeout_settings: None,
             },
         )

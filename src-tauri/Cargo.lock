@@ -2940,15 +2940,17 @@ dependencies = [
 
 [[package]]
 name = "r-codex"
-version = "0.1.8"
+version = "0.1.9"
 dependencies = [
  "axum",
  "base64 0.22.1",
+ "block2",
  "chrono",
  "futures-util",
  "libc",
  "objc2",
  "objc2-app-kit",
+ "objc2-foundation",
  "reqwest 0.12.28",
  "rusqlite",
  "serde",
@@ -2966,6 +2968,7 @@ dependencies = [
  "tower",
  "url",
  "uuid",
+ "windows",
  "zeroize",
 ]
 

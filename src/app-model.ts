@@ -127,7 +127,7 @@ export type ConversationSummary = {
   toolResultHashes: string[];
 };
 export type NavView = "credentials" | "presets" | "instances" | "diagnostics";
-export type UtilityDrawerView = Exclude<NavView, "presets">;
+export type UtilityDrawerView = Exclude<NavView, "presets"> | "settings";
 export type ThemeMode = "light" | "dark" | "system";
 export const accentNames = ["cyan", "teal", "blue", "violet", "orange"] as const;
 export type AccentName = (typeof accentNames)[number];
@@ -514,7 +514,15 @@ export function maskKey(configured: boolean) {
   return configured ? "••••••••••••" : "未配置";
 }
 export function getInitialThemeMode(): ThemeMode {
-  return "light";
+  if (typeof window === "undefined") return "light";
+  try {
+    const value = window.localStorage?.getItem(themeStorageKey);
+    return value === "light" || value === "dark" || value === "system"
+      ? value
+      : "light";
+  } catch {
+    return "light";
+  }
 }
 const namedAccentHex: Record<AccentName, string> = {
   cyan: "#1098ad",

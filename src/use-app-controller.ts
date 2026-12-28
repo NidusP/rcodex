@@ -50,6 +50,7 @@ import {
 import {
   channelCanAddToWorkspace,
   channelProtocolConfirmed,
+  connectivityStatusHint,
   workspaceModelCanJoin,
 } from "./workspace-provider-eligibility";
 import type {
@@ -132,6 +133,31 @@ function managedModelPayload(models: ManagedPresetModel[]) {
       defaultReasoningLevel: model.defaultReasoningLevel ?? undefined,
     }),
   );
+}
+
+type SystemWindowBackground = { r: number; g: number; b: number };
+
+function fallbackWindowBackground(dark: boolean): SystemWindowBackground {
+  return dark ? { r: 38, g: 38, b: 38 } : { r: 255, g: 255, b: 255 };
+}
+
+function writeControlPlaneBackground(color: SystemWindowBackground, dark: boolean) {
+  const css = `rgb(${color.r}, ${color.g}, ${color.b})`;
+  const root = document.documentElement;
+  if (dark) {
+    root.style.setProperty("--rcodex-dark-background", css);
+    root.style.setProperty("--mantine-color-dark-6", css);
+    root.style.setProperty("--mantine-color-dark-7", css);
+    root.style.setProperty("--mantine-color-default-hover", "rgb(50, 50, 50)");
+  } else {
+    root.style.removeProperty("--rcodex-dark-background");
+    root.style.removeProperty("--mantine-color-dark-6");
+    root.style.removeProperty("--mantine-color-dark-7");
+    root.style.removeProperty("--mantine-color-default-hover");
+  }
+  root.style.setProperty("--mantine-color-body", css);
+  root.style.setProperty("--mantine-color-default", css);
+  document.body.style.background = css;
 }
 
 /**
@@ -448,13 +474,30 @@ export function useAppController() {
     } catch { /* unavailable */ }
   }, [accent, resolvedTheme, themeMode]);
   useEffect(() => {
-    if (themeMode !== "system") return undefined;
+    const dark = resolvedTheme === "dark";
+    writeControlPlaneBackground(fallbackWindowBackground(dark), dark);
+    if (dark) return;
+
+    let cancelled = false;
+    void invoke<SystemWindowBackground>("get_system_window_background", { dark })
+      .then((next) => {
+        if (!cancelled && next && [next.r, next.g, next.b].every(Number.isInteger)) {
+          writeControlPlaneBackground(next, dark);
+        }
+      })
+      .catch(() => undefined);
+    return () => { cancelled = true; };
+  }, [resolvedTheme]);
+  useEffect(() => {
     const media = window.matchMedia("(prefers-color-scheme: dark)");
-    const update = () => setSystemDark(media.matches);
+    const update = () => {
+      setSystemDark(media.matches);
+      void invoke("set_window_background_color").catch(() => undefined);
+    };
     update();
     media.addEventListener("change", update);
     return () => media.removeEventListener("change", update);
-  }, [themeMode]);
+  }, []);
   useEffect(() => {
     if (selectedProviderId && !selectedProvider) setSelectedProviderId(null);
   }, [selectedProvider, selectedProviderId]);
@@ -529,24 +572,57 @@ export function useAppController() {
       if (selectedProviderId === providerId) setSelectedProviderId(null);
       if (selectedProviderModelCatalogId === providerId) setSelectedProviderModelCatalogId(null);
       await refresh();
-      showInfo("模型渠道、系统凭据和 Gateway 设置已移除；各隔离空间中的绑定已同步清除。");
+      showInfo("模型渠道、本地密钥和 Gateway 设置已移除；各隔离空间中的绑定已同步清除。");
     } catch (error) {
       showCommandError(error, "无法删除模型渠道");
     } finally {
       endPending(key);
     }
   }
-  async function renameProvider(providerId: string, name: string) {
+  function copyProviderValue(
+    input: { source: "savedApiKey"; providerId: string } | { source: "input"; value: string },
+  ) {
+    return invoke<void>("copy_provider_value", { input });
+  }
+  async function refreshAfterProviderChange() {
+    // A refresh started before the write can still contain the previous revision.
+    await refreshPromiseRef.current?.catch(() => undefined);
+    await refresh();
+  }
+  async function saveProvider(
+    provider: Provider,
+    { name, baseUrl, apiKey }: Pick<ProviderChannelDraft, "name" | "baseUrl" | "apiKey">,
+  ) {
+    const providerId = provider.id;
+    const connectionChanged = baseUrl !== provider.baseUrl || apiKey !== "";
     const key = `provider:${providerId}`;
     beginPending(key);
     try {
-      const saved = await invoke<Provider>("rename_api_key_provider", { providerId, name });
-      await refresh();
-      showInfo(`模型渠道已改名为“${saved.name}”。正在运行的实例仍使用启动时的名称，下次启动才换上新名称。`);
-      return true;
-    } catch (error) {
-      showCommandError(error, "无法修改渠道名称");
-      return false;
+      if (connectionChanged) {
+        await invoke("update_api_key_provider", {
+          providerId,
+          input: {
+            name,
+            baseUrl,
+            ...(apiKey ? { apiKey } : {}),
+          },
+        });
+      } else {
+        await invoke("rename_api_key_provider", { providerId, name });
+      }
+      try {
+        await refreshAfterProviderChange();
+      } catch {
+        showInfo("渠道已保存，状态刷新失败，请重新加载页面。");
+        return;
+      }
+      if (!connectionChanged) {
+        showInfo(`模型渠道已改名为“${name}”。正在运行的实例下次启动时使用新名称。`);
+      } else if (!provider.configured && !apiKey) {
+        showInfo("渠道地址已保存，填写 API Key 后可检测连接。");
+      } else {
+        showInfo(`模型渠道“${name}”已保存，请点击「更新渠道状态」重新检测。`);
+      }
     } finally {
       endPending(key);
     }
@@ -610,30 +686,12 @@ export function useAppController() {
     };
   }
   async function saveWorkspace(preset: LaunchPresetSummary, changes: Parameters<typeof workspaceInput>[1], success: string) {
-    const requested = changes ?? {};
-    const requestedIds = requested.providerIds ?? preset.providerIds;
-    const providerIds = requestedIds.filter((id) => providerCanJoinWorkspace(id));
-    const droppedProvider = providerIds.length !== requestedIds.length;
-    const requestedModels = requested.models ?? preset.models;
-    const models = requestedModels.filter(
-      (model) =>
-        model.sourceKind !== "api_provider" ||
-        workspaceModelCanJoin(
-          connectivityByProvider[model.sourceId]?.wireApi,
-          model.upstreamModelId,
-        ),
-    );
-    const nextChanges = { ...requested, providerIds, models };
     const key = `preset:${preset.id}`;
     beginPending(key);
     try {
-      await invokeControl("create_managed_launch_preset", { input: workspaceInput(preset, nextChanges) });
+      await invokeControl("create_managed_launch_preset", { input: workspaceInput(preset, changes) });
       await refresh();
-      showInfo(
-        droppedProvider
-          ? "未满足加入条件的渠道已从本次保存中移除（非 GPT 须协议已确认；须已透出可用模型）。"
-          : (runningWorkspaceRestartNotice(instances, preset.id) ?? success),
-      );
+      showInfo(runningWorkspaceRestartNotice(instances, preset.id) ?? success);
     } catch (error) {
       showCommandError(error, "无法更新隔离工作区");
     } finally {
@@ -654,7 +712,7 @@ export function useAppController() {
     if (!provider) return false;
     return channelCanAddToWorkspace({
       configured: provider.configured,
-      wireApi: connectivityByProvider[providerId]?.wireApi,
+      report: connectivityByProvider[providerId] ?? null,
       exposures: modelExposures.exposuresByProvider[providerId],
       exposureError: modelExposures.exposureErrorsByProvider[providerId],
       exposuresLoaded:
@@ -672,7 +730,8 @@ export function useAppController() {
     if (!providerCanJoinWorkspace(providerId)) {
       showInfo(
         providerHasExposedModels(providerId)
-          ? "协议未确认，不能加入隔离工作区。若只使用 GPT 模型，请先在模型渠道中透出 GPT 后再添加。"
+          ? (connectivityStatusHint(connectivityByProvider[providerId]) ??
+            "探针未确认，不能加入隔离工作区。")
           : "请先在模型渠道中选择要透出的模型。",
       );
       return;
@@ -688,7 +747,8 @@ export function useAppController() {
     }
     if (!providerCanJoinWorkspace(providerId)) {
       showInfo(
-        "协议未确认，不能加入隔离工作区。若只使用 GPT 模型，请先在模型渠道中透出 GPT 后再添加。",
+        connectivityStatusHint(connectivityByProvider[providerId]) ??
+          "探针未确认，不能加入隔离工作区。",
       );
       return;
     }
@@ -740,11 +800,14 @@ export function useAppController() {
     }
     if (
       !workspaceModelCanJoin(
-        connectivityByProvider[providerId]?.wireApi,
+        connectivityByProvider[providerId],
         upstreamModelId,
       )
     ) {
-      return showInfo("协议未确认，不能把这个渠道的模型加入隔离工作区。");
+      return showInfo(
+        connectivityStatusHint(connectivityByProvider[providerId]) ??
+          "探针未确认，不能把这个渠道的模型加入隔离工作区。",
+      );
     }
     const provider = providers.find((item) => item.id === providerId);
     const option = buildDiscoveredModelOptions([{ providerId, providerName: provider?.name ?? "模型渠道", models: selectableProviderModels(connectivityByProvider[providerId]?.models ?? []).filter((model) => isModelExposed(modelExposures.exposuresByProvider, providerId, model.upstreamModelId)) }])
@@ -931,9 +994,8 @@ export function useAppController() {
       } catch {
         // Balance APIs are optional for Provider connectivity.
       }
-      const summary = await invoke<ProviderUsageSummary>("get_provider_usage_summary", { providerId });
-      setUsageByProvider((current) => ({ ...current, [providerId]: summary }));
-      setDiagnostics(await invoke<GatewayDiagnosticEvent[]>("gateway_recent_diagnostics"));
+      // A probe can also correct the saved URL and protocol used by the next edit.
+      await refreshAfterProviderChange();
       showInfo(report.status === "ready"
         ? balance?.status === "supported"
           ? "模型渠道连通性通过，余额已更新。"
@@ -1109,7 +1171,7 @@ export function useAppController() {
     selectedProvider, selectedProviderModelCatalog, activeInstanceIds, uiBusy, noticeIsError,
     resolvedTheme, pendingKey, beginPending, endPending, showInfo, showCommandError, refresh,
     stopGateway, restartLostGateway, gatewayRestartBusy, createProvider, probeChannelDraft, requestDeleteProvider, confirmDeleteProvider,
-    renameProvider,
+    saveProvider, copyProviderValue,
     clearDiagnostics, loadInstanceDiagnostics, clearInstanceDiagnostics, openDefaultCodex,
     openIsolatedCodexHome, requestLaunchPreset, launchPreset, testProvider,
     removeProviderFromWorkspace, addProviderToWorkspace, addProviderToNewWorkspace, reorderProvidersInWorkspace,

@@ -20,6 +20,41 @@ pub fn list_api_key_providers(
     provider_store.list()
 }
 
+#[derive(serde::Deserialize)]
+#[serde(
+    tag = "source",
+    rename_all = "camelCase",
+    rename_all_fields = "camelCase"
+)]
+pub(crate) enum ProviderCopySource {
+    SavedApiKey { provider_id: String },
+    Input { value: String },
+}
+
+/// Resolve saved keys only in the desktop process. Never return clipboard contents.
+#[tauri::command]
+pub fn copy_provider_value(
+    input: ProviderCopySource,
+    provider_store: tauri::State<'_, ProviderStore>,
+) -> Result<(), String> {
+    let copied = match input {
+        ProviderCopySource::SavedApiKey { provider_id } => {
+            let key = provider_store
+                .load_current_provider_key(&provider_id)
+                .map_err(|_| "无法读取该渠道的 API Key，请检查渠道配置。".to_string())?;
+            super::provider_clipboard::write_text(key.expose())
+        }
+        ProviderCopySource::Input { value } => {
+            let value = zeroize::Zeroizing::new(value);
+            super::provider_clipboard::write_text(&value)
+        }
+    };
+    if !copied {
+        return Err("无法写入系统剪贴板，请重试。".to_string());
+    }
+    Ok(())
+}
+
 #[tauri::command]
 pub fn get_provider_usage_summary(
     provider_id: String,
@@ -236,4 +271,25 @@ pub async fn delete_api_key_provider(
 ) -> Result<(), String> {
     control.assert_resource_mutable("api_key_provider", &provider_id)?;
     provider_store.delete(&provider_id)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::ProviderCopySource;
+
+    #[test]
+    fn copy_source_accepts_the_renderer_contract() {
+        let saved: ProviderCopySource = serde_json::from_value(serde_json::json!({
+            "source": "savedApiKey", "providerId": "channel-a"
+        }))
+        .unwrap();
+        assert!(
+            matches!(saved, ProviderCopySource::SavedApiKey { provider_id } if provider_id == "channel-a")
+        );
+        let input: ProviderCopySource = serde_json::from_value(serde_json::json!({
+            "source": "input", "value": "fixture"
+        }))
+        .unwrap();
+        assert!(matches!(input, ProviderCopySource::Input { value } if value == "fixture"));
+    }
 }

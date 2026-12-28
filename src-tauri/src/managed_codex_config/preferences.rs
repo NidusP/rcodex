@@ -165,7 +165,8 @@ pub fn seed_default_codex_preferences(
     }
     // The default App may never have been opened. Keep a deterministic
     // collaboration baseline before the generated routing profile is merged.
-    ensure_collaboration_feature(&mut config);
+    // Product default until launch materialize applies the global preference.
+    ensure_collaboration_feature(&mut config, true);
     let encoded = toml::to_string(&config)
         .map_err(|_| "managed_preference_seed_encode_failed".to_string())?;
     write_private_atomically_overwrite(
@@ -197,7 +198,8 @@ pub fn sync_default_codex_preferences(
             let mut config = read_regular_toml(&config_path)?.unwrap_or_default();
             if wanted.contains("general") {
                 merge_codex_general_preferences(&mut config, &source_config);
-                ensure_collaboration_feature(&mut config);
+                // Keep boolean shape; enabled state is re-applied on next launch.
+                ensure_collaboration_feature(&mut config, true);
                 applied.push("general".to_string());
             }
             if wanted.contains("plugins") {
@@ -322,12 +324,14 @@ fn copy_guidance_tree(source: &Path, destination: &Path, skip_system: bool) -> R
 /// `collaboration` namespace. Codex 0.159.0-alpha.12.1 still exposed
 /// `spawn_agent` with only `goals = true`. Preference copies must not
 /// reintroduce the table.
-pub(super) fn ensure_collaboration_feature(config: &mut toml::Table) {
+/// Always write a boolean. Nested `[features.multi_agent_v2]` tables strip the
+/// collaboration tool namespace on Codex 0.160+.
+pub(super) fn ensure_collaboration_feature(config: &mut toml::Table, enabled: bool) {
     let mut features = match config.remove("features") {
         Some(toml::Value::Table(table)) => table,
         _ => toml::Table::new(),
     };
-    features.insert("multi_agent_v2".to_string(), toml::Value::Boolean(true));
+    features.insert("multi_agent_v2".to_string(), toml::Value::Boolean(enabled));
     config.insert("features".to_string(), toml::Value::Table(features));
 }
 

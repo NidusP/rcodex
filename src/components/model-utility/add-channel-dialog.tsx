@@ -166,7 +166,7 @@ export function AddChannelDialog({
       withBackButton
     >
       <p className="drawer-intro">
-        保存一条上游 API 模型渠道。API Key 只写入系统凭据库。可以先探针测试，成功后显示协议和可用模型；点保存才写入结果。要更换已有渠道，请删除后重新添加。
+        可先测试连接，查看协议和可用模型。保存后可在渠道列表点击铅笔，修改名称、Base URL 或 API Key。
       </p>
       <form
         className="provider-form drawer-form channel-mantine-form"
@@ -196,8 +196,7 @@ export function AddChannelDialog({
         </SimpleGrid>
         <PasswordInput
           label="API Key"
-          placeholder="仅写入系统凭据库"
-          title="API Key 只写入系统凭据库。"
+          placeholder="请输入渠道密钥"
           autoComplete="off"
           disabled={locked}
           {...form.getInputProps("apiKey")}
@@ -302,7 +301,7 @@ export function AddChannelDialog({
           <HintedButton
             className="primary-action"
             type="submit"
-            title="保存模型渠道、Gateway 设置并将 API Key 写入系统凭据库。"
+            title="将模型渠道、密钥和 Gateway 设置保存到 R Codex 本地数据库。"
             disabledReason={locked ? "正在处理模型渠道，请稍候。" : undefined}
             disabled={locked}
           >

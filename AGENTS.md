@@ -42,6 +42,7 @@ R Codex 是专为 Codex 做的本机路由转发工具，把多个模型服务�
 | 品牌、路径和迁移 | `docs/archive/product-and-app-renaming-plan.md` | README、产品原理 |
 | Grok 看图/生图、目录能力泄漏、默认 App compact 信封、旁路 luna | `docs/archive/designs/2026-09-19-grok-session-followups.md` | `docs/archive/designs/2026-09-19-grok-session-error-todos.md`、[F 当前模型族-only](docs/archive/designs/2026-09-21-f-family-only-ephemeral.md)、第三方目录 overlay、混合路由执行计划 |
 | Grok 默认 App 长会话压缩（E1 选项 1 已锁定） | [混合路由详细设计 §8.2.1](docs/codex-hybrid-routing-design.md) GatewaySummarizer 第 3 条 | 执行计划文首「2026-09-20」交接；真实 compact 验收见 followups D。不要和 A/B/C 混票 |
+| 多 agent 管理可行性（非当前合同，不纳入 0.1.9） | `docs/designs/2026-12-25-multi-agent-management-feasibility.md` | 产品原理、协议兼容方案、当前状态页 |
 
 执行计划是状态记录，不是新的架构合同；它的“已完成、待开始、阻塞和下一步”必须与实际代码和测试结果同步。
 
@@ -138,7 +139,7 @@ pnpm run check:rust    # cargo fmt --check + cargo check --all-targets
 pnpm run test:rust     # cargo test --lib --bins（与 CI test.yml 一致，含 Gateway 测试）
 pnpm run check:docs    # 文档链接与代码路径检查
 pnpm run ui-check      # 无头浏览器夹具回归（自动起停 vite，跑 workspace/model-exposure 两份）
-pnpm run check:all     # check:ui + check:rust + check:docs
+pnpm run check:all     # check:ui + test:unit + check:rust + check:docs
 pnpm run tauri:dev       # 构建 sidecar 并启动 Tauri 开发窗口（commander 自行运行）
 pnpm run tauri:build --bundles app
 ```

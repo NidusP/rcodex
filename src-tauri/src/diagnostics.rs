@@ -479,6 +479,7 @@ impl DiagnosticsStore {
         Ok((deleted + summaries) as u64)
     }
 
+    #[cfg(test)]
     pub fn save_connectivity_report(
         &self,
         report: &ProviderConnectivityReport,
@@ -496,6 +497,47 @@ impl DiagnosticsStore {
                 params![report.provider_id, report.checked_at, report.status.as_db(), report.model, report.models_check.as_db(), report.text_check.as_db(), report.error_code, wire_api, report.catalog_revision_id],
             )
             .map_err(|error| format!("无法保存 Provider 检测结果：{error}"))?;
+        Ok(())
+    }
+
+    fn save_connectivity_report_for_revision(
+        &self,
+        report: &ProviderConnectivityReport,
+        provider_revision_id: &str,
+    ) -> Result<(), String> {
+        let saved = self
+            .connection
+            .lock()
+            .map_err(|_| "诊断数据库锁已损坏。".to_string())?
+            .execute(
+                "INSERT INTO provider_connectivity_reports
+                 (provider_id, checked_at, status, model, models_check, text_check,
+                  error_code, wire_api, catalog_revision_id)
+                 SELECT ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9
+                 WHERE EXISTS (SELECT 1 FROM api_key_providers
+                               WHERE id=?1 AND current_revision_id=?10)
+                 ON CONFLICT(provider_id) DO UPDATE SET
+                    checked_at=excluded.checked_at, status=excluded.status,
+                    model=excluded.model, models_check=excluded.models_check,
+                    text_check=excluded.text_check, error_code=excluded.error_code,
+                    wire_api=excluded.wire_api, catalog_revision_id=excluded.catalog_revision_id",
+                params![
+                    report.provider_id,
+                    report.checked_at,
+                    report.status.as_db(),
+                    report.model,
+                    report.models_check.as_db(),
+                    report.text_check.as_db(),
+                    report.error_code,
+                    report.wire_api,
+                    report.catalog_revision_id,
+                    provider_revision_id,
+                ],
+            )
+            .map_err(|error| format!("无法保存 Provider 检测结果：{error}"))?;
+        if saved != 1 {
+            return Err("provider_revision_changed".to_string());
+        }
         Ok(())
     }
 
@@ -525,6 +567,17 @@ impl DiagnosticsStore {
         let transaction = connection
             .unchecked_transaction()
             .map_err(|error| format!("无法开始模型目录事务：{error}"))?;
+        let current: bool = transaction
+            .query_row(
+                "SELECT EXISTS(SELECT 1 FROM api_key_providers
+                 WHERE id=?1 AND current_revision_id=?2)",
+                params![provider_id, provider_revision_id],
+                |row| row.get(0),
+            )
+            .map_err(|error| format!("无法核对 Provider 修订：{error}"))?;
+        if !current {
+            return Err("provider_revision_changed".to_string());
+        }
         transaction
             .execute(
                 "INSERT INTO provider_model_catalog_revisions
@@ -563,14 +616,14 @@ impl DiagnosticsStore {
                 )
                 .map_err(|error| format!("无法保存 Provider 模型目录项：{error}"))?;
         }
-        transaction
-            .commit()
-            .map_err(|error| format!("无法提交 Provider 模型目录：{error}"))?;
         let _ = crate::model_exposure::fade_exposures_missing_from_catalog(
-            &connection,
+            &transaction,
             provider_id,
             &catalog_id,
         );
+        transaction
+            .commit()
+            .map_err(|error| format!("无法提交 Provider 模型目录：{error}"))?;
         Ok(catalog_id)
     }
 
@@ -586,12 +639,14 @@ impl DiagnosticsStore {
             .connection
             .lock()
             .map_err(|_| "诊断数据库锁已损坏。".to_string())?;
-        connection
+        let saved = connection
             .execute(
                 "INSERT INTO provider_model_catalog_revisions
                  (id, provider_id, provider_revision_id, normalized_by, payload_sha256,
                   state, discovered_at, stale_after, error_code)
-                 VALUES (?1, ?2, ?3, 'openai_models_v1', 'sha256:failed', 'failed', ?4, NULL, ?5)",
+                 SELECT ?1, ?2, ?3, 'openai_models_v1', 'sha256:failed', 'failed', ?4, NULL, ?5
+                 WHERE EXISTS (SELECT 1 FROM api_key_providers
+                               WHERE id=?2 AND current_revision_id=?3)",
                 params![
                     catalog_id,
                     provider_id,
@@ -601,6 +656,9 @@ impl DiagnosticsStore {
                 ],
             )
             .map_err(|error| format!("无法保存失败的探针目录：{error}"))?;
+        if saved != 1 {
+            return Err("provider_revision_changed".to_string());
+        }
         Ok(catalog_id)
     }
 
@@ -610,6 +668,12 @@ impl DiagnosticsStore {
         provider_revision_id: &str,
         snapshot: &ProbeSnapshot,
     ) -> Result<ProviderConnectivityReport, String> {
+        if !matches!(
+            snapshot.wire_api.as_deref(),
+            None | Some("responses" | "chat_completions")
+        ) {
+            return Err("探针协议无效。".to_string());
+        }
         let models_ready = matches!(snapshot.models_check, CheckStatus::Ready);
         let catalog_revision_id = if models_ready {
             self.save_model_catalog(provider_id, provider_revision_id, &snapshot.models)?
@@ -636,7 +700,7 @@ impl DiagnosticsStore {
             wire_api: snapshot.wire_api.clone(),
             catalog_revision_id: Some(catalog_revision_id),
         };
-        self.save_connectivity_report(&report)?;
+        self.save_connectivity_report_for_revision(&report, provider_revision_id)?;
         Ok(report)
     }
 
@@ -962,6 +1026,51 @@ mod tests {
             .models;
         assert_eq!(models.len(), 1);
         assert_eq!(models[0].upstream_model_id, "new-model");
+    }
+
+    #[test]
+    fn a_stale_report_cannot_replace_the_current_revision_report() {
+        let store = DiagnosticsStore::in_memory();
+        {
+            let connection = store.connection.lock().unwrap();
+            connection.execute_batch(
+                "INSERT INTO api_key_providers
+                   (id, name, base_url, secret_ref, is_default, transport_mode, configured, created_at, updated_at)
+                 VALUES ('channel', 'Channel', 'https://example.test', 'current-key', 0, 'gateway_passthrough', 1, 1, 1);
+                 INSERT INTO api_key_provider_revisions
+                   (id, provider_id, secret_ref, base_url, wire_api, transport_mode, state, created_at)
+                 VALUES ('current', 'channel', 'current-key', 'https://example.test', 'responses', 'gateway_passthrough', 'active', 1);
+                 UPDATE api_key_providers SET current_revision_id='current' WHERE id='channel';",
+            ).unwrap();
+        }
+        let mut report = ProviderConnectivityReport {
+            provider_id: "channel".to_string(),
+            checked_at: now(),
+            status: ConnectivityStatus::Ready,
+            model: Some("current-model".to_string()),
+            models: Vec::new(),
+            models_check: CheckStatus::Ready,
+            text_check: CheckStatus::Ready,
+            error_code: None,
+            wire_api: Some("responses".to_string()),
+            catalog_revision_id: None,
+        };
+        store
+            .save_connectivity_report_for_revision(&report, "current")
+            .unwrap();
+        report.model = Some("stale-model".to_string());
+        assert!(store
+            .save_connectivity_report_for_revision(&report, "previous")
+            .is_err());
+        assert_eq!(
+            store
+                .connectivity_report("channel")
+                .unwrap()
+                .unwrap()
+                .model
+                .as_deref(),
+            Some("current-model")
+        );
     }
 
     #[test]

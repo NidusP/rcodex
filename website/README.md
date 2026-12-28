@@ -25,7 +25,7 @@ ASTRO_TELEMETRY_DISABLED=1 pnpm run build
 ## 内容来源
 
 - 产品定位和能力：根目录 `README.md`。
-- 架构、认证、默认 App 和会话边界：`docs/3rcodex-product-principles.md`。
-- 默认 App 回环代理和 502：`docs/compat-app-loopback-proxy.md`。
-- 当前范围和隔离 App 实机验收：`docs/designs/2026-09-21-isolated-only-product-plan.md`；默认 App 快速发版文档仅作历史记录。
+- 架构、认证、独立工作区和会话边界：`docs/3rcodex-product-principles.md`。
+- Gateway 和 502 诊断：`docs/codex-roadmap-and-gateway-diagnostics.md`。
+- 当前范围和独立工作区验收：`docs/designs/2026-09-21-isolated-only-product-plan.md`；默认 App 兼容方案仅作历史记录。
 - 官网页面内容：`src/content/docs/`。

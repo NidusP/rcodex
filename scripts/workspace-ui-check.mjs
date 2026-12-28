@@ -2,10 +2,14 @@
 // Start frontend only: pnpm exec vite --host 127.0.0.1 --port 5185 --strictPort
 // Run: node scripts/workspace-ui-check.mjs http://127.0.0.1:5185
 import { spawn } from 'node:child_process';
-import { mkdtemp, rm } from 'node:fs/promises';
+import { mkdtemp, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { setTimeout as delay } from 'node:timers/promises';
+
+const repoRoot = join(dirname(fileURLToPath(import.meta.url)), '..');
+const rcodexVersion = JSON.parse(await readFile(join(repoRoot, 'package.json'), 'utf8')).version;
 
 const baseUrl = process.argv[2] ?? 'http://127.0.0.1:5185';
 const chromePath = process.env.WORKSPACE_UI_CHROME ?? '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome';
@@ -97,6 +101,26 @@ async function navigate(query = '', reset = false) {
   await waitFor(() => Boolean(document.querySelector('.space-channel-entry')) && Boolean(document.querySelector('[aria-label="新增隔离空间"]')));
   await delay(800);
 }
+
+const readBootColors = () => evaluate(() => {
+  const loader = document.querySelector('.rcodex-LoadingOverlay-loader');
+  const overlay = [...document.querySelectorAll('.rcodex-LoadingOverlay-overlay')]
+    .find((item) => getComputedStyle(item).display !== 'none');
+  const bar = loader?.firstElementChild;
+  const reference = document.createElement('span');
+  reference.style.color = 'var(--mantine-primary-color-filled)';
+  reference.style.backgroundColor = 'color-mix(in srgb, var(--mantine-color-body) 75%, transparent)';
+  document.body.append(reference);
+  const actual = {
+    bar: bar && getComputedStyle(bar).backgroundColor,
+    backdrop: overlay && getComputedStyle(overlay).backgroundColor,
+  };
+  const referenceStyle = getComputedStyle(reference);
+  const expected = { bar: referenceStyle.color, backdrop: referenceStyle.backgroundColor };
+  reference.remove();
+  return { actual, expected };
+});
+
 const tabs = () => evaluate(() => [...document.querySelectorAll('[role="tab"]')].map((tab) => tab.textContent.replace('●', '').trim()));
 const selected = () => evaluate(() => document.querySelector('[role="tab"][aria-selected="true"]')?.textContent.replace('●', '').trim() ?? null);
 async function selectTab(name) {
@@ -124,13 +148,124 @@ async function confirmDeletion(expectedCount) {
   await waitFor((count) => document.querySelectorAll('[role="tab"]').length === count && !document.querySelector('#workspace-delete-title'), expectedCount);
 }
 const deleteCalls = () => evaluate(() => Number(document.documentElement.dataset.fixtureWorkspaceDeleteCalls ?? 0));
+const readChannelTitleChips = () => evaluate(() => {
+  const chips = [...document.querySelectorAll('.channel-row-title')].map((title) => {
+    const badge = title.querySelector('.status-badge');
+    const mark = title.querySelector('.current-mark');
+    const badgeStyle = badge ? getComputedStyle(badge) : null;
+    const markStyle = mark ? getComputedStyle(mark) : null;
+    return {
+      name: title.querySelector('strong')?.textContent?.trim() ?? '',
+      badgeClass: badge?.className ?? '',
+      badgeText: badge?.textContent?.trim() ?? '',
+      badgeColor: badgeStyle?.color ?? '',
+      badgeBg: badgeStyle?.backgroundColor ?? '',
+      markColor: markStyle?.color ?? '',
+      markBg: markStyle?.backgroundColor ?? '',
+    };
+  });
+  return {
+    theme: document.documentElement.dataset.theme ?? '',
+    chips,
+    ready: chips.find((chip) => chip.badgeClass.split(/\s+/).includes('ready')) ?? null,
+    failed: chips.find((chip) => chip.badgeClass.split(/\s+/).includes('unauthorized') || chip.badgeClass.split(/\s+/).includes('unreachable') || chip.badgeClass.split(/\s+/).includes('degraded')) ?? null,
+    login: chips.find((chip) => chip.markBg) ?? null,
+  };
+});
 try {
   const target = await call('Target.createTarget', { url: 'about:blank' }, false);
   sessionId = (await call('Target.attachToTarget', { targetId: target.targetId, flatten: true }, false)).sessionId;
   await call('Runtime.enable');
   await call('Page.enable');
-  await navigate('&multiple-workspaces=1');
+  await navigate('&boot=1');
+  const lightBoot = await readBootColors();
+  assert('light startup overlay uses the page color and current accent',
+    lightBoot.actual.bar === lightBoot.expected.bar && lightBoot.actual.backdrop === lightBoot.expected.backdrop, lightBoot);
+  await evaluate(() => {
+    localStorage.setItem('rcodex.theme', 'system');
+    localStorage.setItem('rcodex-accent', '#f76707');
+  });
+  await call('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-color-scheme', value: 'light' }] });
+  await navigate('&boot=1&hold-window-background=1');
+  const orangeBoot = await readBootColors();
+  assert('startup restores the saved accent', orangeBoot.actual.bar === orangeBoot.expected.bar
+    && orangeBoot.actual.bar !== lightBoot.actual.bar, { lightBoot, orangeBoot });
+  await call('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-color-scheme', value: 'dark' }] });
+  await waitFor(() => document.documentElement.dataset.mantineColorScheme === 'dark'
+    && getComputedStyle(document.body).backgroundColor === 'rgb(38, 38, 38)');
+  const darkBoot = await readBootColors();
+  assert('startup overlay follows a system theme change while visible', darkBoot.actual.bar === darkBoot.expected.bar
+    && darkBoot.actual.backdrop === darkBoot.expected.backdrop && darkBoot.actual.backdrop !== orangeBoot.actual.backdrop
+    && darkBoot.actual.bar !== orangeBoot.actual.bar, { orangeBoot, darkBoot });
+  await evaluate(async () => {
+    window.dispatchEvent(new Event('rcodex-fixture-window-background'));
+    await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+  });
+  const afterDelayedBackground = await readBootColors();
+  assert('a delayed light background cannot overwrite the dark startup screen',
+    afterDelayedBackground.actual.backdrop === darkBoot.actual.backdrop, { darkBoot, afterDelayedBackground });
+  await evaluate(() => {
+    localStorage.removeItem('rcodex.theme');
+    localStorage.removeItem('rcodex-accent');
+  });
+  await call('Emulation.setEmulatedMedia', { features: [] });
+  await navigate('&multiple-workspaces=1', true);
+  assert('startup overlay dismisses when the workspace is ready',
+    await evaluate(() => !document.querySelector('.rcodex-LoadingOverlay-root')));
   assert('fixed A-B-C order despite preferred-first snapshot', JSON.stringify(await tabs()) === JSON.stringify(['隔离空间 A', '隔离空间 B', '隔离空间 C']));
+  await waitFor(() => Boolean(document.querySelector('.channel-row-title .status-badge')));
+  const lightChips = await readChannelTitleChips();
+  assert('light channel title badges use theme tokens instead of fixed mint fills', Boolean(lightChips.ready && lightChips.failed && lightChips.login)
+    && lightChips.theme === 'light'
+    && lightChips.ready.badgeBg !== 'rgb(239, 250, 244)'
+    && lightChips.login.markBg !== 'rgb(230, 245, 237)'
+    && lightChips.ready.badgeBg !== lightChips.failed.badgeBg
+    && lightChips.ready.badgeColor !== lightChips.failed.badgeColor, lightChips);
+  await evaluate(() => localStorage.setItem('rcodex.theme', 'dark'));
+  await navigate('&multiple-workspaces=1');
+  await waitFor(() => document.documentElement.dataset.theme === 'dark' && Boolean(document.querySelector('.channel-row-title .status-badge.ready')) && getComputedStyle(document.body).backgroundColor === 'rgb(38, 38, 38)');
+  const darkBodyBg = await evaluate(() => getComputedStyle(document.body).backgroundColor);
+  const darkCardBg = await evaluate(() => {
+    const card = document.querySelector('.channel-row');
+    return card ? getComputedStyle(card).backgroundColor : '';
+  });
+  assert('dark theme page background matches the painted title bar color', darkBodyBg === 'rgb(38, 38, 38)', { darkBodyBg });
+  assert('dark theme default surfaces share the same background as the page', darkCardBg === 'rgb(38, 38, 38)', { darkBodyBg, darkCardBg });
+  const darkChips = await readChannelTitleChips();
+  assert('dark theme recolors channel title badges while keeping status contrast', Boolean(darkChips.ready && darkChips.failed && darkChips.login)
+    && darkChips.theme === 'dark'
+    && darkChips.ready.badgeBg !== lightChips.ready.badgeBg
+    && darkChips.ready.badgeColor !== lightChips.ready.badgeColor
+    && darkChips.login.markBg !== lightChips.login.markBg
+    && darkChips.ready.badgeBg !== darkChips.failed.badgeBg
+    && darkChips.ready.badgeColor !== darkChips.failed.badgeColor, { lightChips, darkChips });
+  await evaluate(() => localStorage.setItem('rcodex-accent', '#f76707'));
+  await navigate('&multiple-workspaces=1');
+  await waitFor(() => document.documentElement.dataset.theme === 'dark' && Boolean(document.querySelector('.channel-row-title .status-badge.ready')));
+  const accentChips = await readChannelTitleChips();
+  assert('accent color recolors ready badges and API login mark', Boolean(accentChips.ready && accentChips.login)
+    && accentChips.ready.badgeColor !== darkChips.ready.badgeColor
+    && accentChips.login.markColor !== darkChips.login.markColor, { darkChips, accentChips });
+  await click('[aria-label="模型渠道"]');
+  await waitFor(() => Boolean(document.querySelector('.provider-title .status-badge')));
+  assert('channel drawer status badges follow the dark theme tokens', await evaluate(() => {
+    const ready = document.querySelector('.provider-title .status-badge.ready');
+    const failed = document.querySelector('.provider-title .status-badge.unauthorized, .provider-title .status-badge.degraded, .provider-title .status-badge.unreachable');
+    if (!ready || !failed) return false;
+    const readyStyle = getComputedStyle(ready);
+    const failedStyle = getComputedStyle(failed);
+    return readyStyle.backgroundColor !== 'rgb(239, 250, 244)'
+      && readyStyle.backgroundColor !== failedStyle.backgroundColor
+      && readyStyle.color !== failedStyle.color;
+  }));
+  await click('[aria-label="返回"]');
+  await waitFor(() => Boolean(document.querySelector('.channel-row-title .status-badge')) && !document.querySelector('.provider-title'));
+  await evaluate(() => {
+    localStorage.setItem('rcodex.theme', 'light');
+    localStorage.removeItem('rcodex-accent');
+  });
+  await navigate('&multiple-workspaces=1');
+  await waitFor(() => document.documentElement.dataset.theme === 'light');
   const spaceB = await evaluate(() => JSON.parse(localStorage.getItem('rcodex.fixture.workspaces')).compositions.find((item) => item.launchPresetId === 'preset-managed-app-b'));
   for (const name of ['隔离空间 B', '隔离空间 C', '隔离空间 A', '隔离空间 C']) {
     await selectTab(name);
@@ -189,17 +324,118 @@ try {
   await click('[aria-label="添加渠道"]');
   await waitFor(() => Boolean(document.querySelector('.channel-add-menu')));
   assert('unexposed channel stays listed but marked unavailable with hover hint', await evaluate(() => {
-    const items = [...document.querySelectorAll('.channel-add-menu button')];
-    const spare = items.find((button) => button.textContent.includes('Spare Relay'));
-    const relay = items.find((button) => button.textContent.includes('Team Relay'));
-    const blocked = spare?.closest('.disabled-hint');
-    return Boolean(spare && relay && blocked)
-      && spare.disabled === true
+    const menu = document.querySelector('.channel-add-menu');
+    const hints = [...(menu?.querySelectorAll('.disabled-hint') ?? [])];
+    const spare = hints.find((node) => node.textContent.includes('Spare Relay'));
+    const relay = [...(menu?.querySelectorAll('[role="menuitem"]') ?? [])].find((node) =>
+      node.textContent.includes('Team Relay'),
+    );
+    return Boolean(menu && spare && relay)
       && spare.textContent.includes('不可用')
-      && (blocked.getAttribute('aria-label') ?? '').includes('透出')
-      && relay.disabled === false
+      && (spare.getAttribute('aria-label') ?? '').includes('透出')
       && relay.textContent.includes('可用')
       && !relay.closest('.disabled-hint');
+  }));
+  await navigate('&multiple-workspaces=1&workspace-save-reject-unavailable=1', true);
+  const beforeUnavailableSave = await evaluate(() => JSON.parse(localStorage.getItem('rcodex.fixture.workspaces')).compositions.find((item) => item.launchPresetId === 'preset-managed-app'));
+  assert('fixture has an unavailable selected channel and model', beforeUnavailableSave.apiKeyProviderIds.includes('provider-primary') && beforeUnavailableSave.models.some((model) => model.sourceId === 'provider-primary'));
+  await click('[aria-label="Team Relay 的模型"] input[type="checkbox"]');
+  await waitFor(() => document.documentElement.dataset.fixtureWorkspaceSaveProviders !== undefined);
+  await delay(150);
+  assert('failed edit keeps an existing unavailable channel and its models', await evaluate((before) => {
+    const submitted = JSON.parse(document.documentElement.dataset.fixtureWorkspaceSaveProviders);
+    const submittedModels = JSON.parse(document.documentElement.dataset.fixtureWorkspaceSaveModels);
+    const saved = JSON.parse(localStorage.getItem('rcodex.fixture.workspaces')).compositions.find((item) => item.launchPresetId === 'preset-managed-app');
+    return submitted.includes('provider-primary') && submittedModels.some((model) => model.sourceId === 'provider-primary') && JSON.stringify(saved) === JSON.stringify(before);
+  }, beforeUnavailableSave));
+  await navigate('&multiple-workspaces=1', true);
+  const openedRemove = await evaluate(() => {
+    const row = [...document.querySelectorAll('.channel-row')].find((item) => item.textContent.includes('Primary API'));
+    const button = [...(row?.querySelectorAll('button') ?? [])].find((item) => item.textContent.trim() === '移除');
+    if (!button || button.disabled) return false;
+    button.click();
+    return true;
+  });
+  if (!openedRemove) throw new Error('Unable to open removal for Primary API');
+  await waitFor(() => Boolean(document.querySelector('.channel-remove-popover')));
+  await clickText('.channel-remove-popover', '移除');
+  await waitFor(() => {
+    const saved = JSON.parse(localStorage.getItem('rcodex.fixture.workspaces'));
+    const workspace = saved.compositions.find((item) => item.launchPresetId === 'preset-managed-app');
+    return !workspace.apiKeyProviderIds.includes('provider-primary') && workspace.apiKeyProviderIds.includes('provider-relay');
+  });
+  assert('explicitly removing an unavailable channel keeps the other channel', true);
+  await navigate('&multiple-workspaces=1', true);
+  await click('[aria-label="设置"]');
+  await waitFor(() => Boolean(document.querySelector('.settings-nav')));
+  assert('settings nav omits model channels entry', await evaluate(() => {
+    const labels = [...document.querySelectorAll('.settings-nav-item')].map((node) => node.textContent?.trim() ?? '');
+    return labels.includes('外观') && labels.includes('关于') && !labels.includes('模型渠道')
+      && !(document.querySelector('.settings-pane')?.textContent ?? '').includes('打开模型渠道');
+  }));
+  assert('brand row still opens model channels', await evaluate(() => Boolean(document.querySelector('[aria-label="模型渠道"]'))));
+  assert('appearance settings expose theme, accent, and language controls', await evaluate(() => {
+    const pane = document.querySelector('.settings-pane');
+    return Boolean(pane?.querySelector('[aria-label="主题"]'))
+      && Boolean(pane?.querySelector('[aria-label="强调色"]'))
+      && Boolean(pane?.querySelector('[aria-label="界面语言"]'));
+  }));
+  await clickText('.settings-nav', 'Codex 运行偏好');
+  await waitFor(() => document.querySelector('.settings-pane')?.textContent.includes('配置生效方式'));
+  assert('runtime settings describe their actual version and permission limits', await evaluate(() => {
+    const content = document.querySelector('.settings-pane')?.textContent ?? '';
+    return content.includes('不同 Codex 版本可能有不同效果') && content.includes('命名权限方案') && !content.includes('按本机 Codex 版本收口写入');
+  }));
+  assert('settings content owns scrolling while pane keeps its height', await evaluate(() => {
+    const pane = document.querySelector('.settings-pane');
+    const title = document.querySelector('.settings-pane-title');
+    const content = document.querySelector('.settings-pane-content');
+    if (!pane || !title || !content) return false;
+    const paneStyle = getComputedStyle(pane);
+    const contentStyle = getComputedStyle(content);
+    return paneStyle.overflow === 'hidden'
+      && contentStyle.overflowY === 'auto'
+      && pane.getBoundingClientRect().height > title.getBoundingClientRect().height;
+  }));
+  await clickText('.settings-nav', 'Gateway');
+  await waitFor(() => document.querySelector('.settings-gateway-form')?.textContent.includes('推荐端口 43123'));
+  assert('gateway settings expose loopback port editing', await evaluate(() => {
+    const input = document.querySelector('.settings-gateway-form input');
+    const description = document.querySelector('.settings-pane-content')?.textContent ?? '';
+    return Boolean(input) && description.includes('127.0.0.1') && description.includes('保存端口');
+  }));
+  await navigate('&multiple-workspaces=1&gateway-active=1', true);
+  await click('[aria-label="设置"]');
+  await waitFor(() => Boolean(document.querySelector('.settings-nav')));
+  await clickText('.settings-nav', 'Gateway');
+  await waitFor(() => document.querySelector('.settings-gateway-form')?.textContent.includes('推荐端口 43123'));
+  assert('gateway port is disabled while an instance is active', await evaluate(() => {
+    const input = document.querySelector('.settings-gateway-form input');
+    return Boolean(input?.disabled) && (document.querySelector('.settings-pane-content')?.textContent ?? '').includes('请先停止所有隔离实例');
+  }));
+  await navigate('&multiple-workspaces=1', true);
+  await click('[aria-label="设置"]');
+  await waitFor(() => Boolean(document.querySelector('.settings-nav')));
+  await clickText('.settings-nav', '关于');
+  await waitFor(() => document.querySelector('.settings-pane')?.textContent.includes('R Codex 是 Codex 的本机多渠道路由控制面'));
+  assert('about settings explain product ownership and versions', await evaluate((expectedVersion) => {
+    const content = document.querySelector('.settings-pane')?.textContent ?? '';
+    return content.includes('R Codex 版本') && content.includes(expectedVersion)
+      && content.includes('本机 Codex CLI') && content.includes('本机 Codex App') && content.includes('打开发布页');
+  }, rcodexVersion));
+  await navigate('&multiple-workspaces=1&probe-degraded=1');
+  await click('[aria-label="添加渠道"]');
+  await waitFor(() => Boolean(document.querySelector('.channel-add-menu')));
+  assert('degraded upstream with exposed gpt is blocked with upstream http reason', await evaluate(() => {
+    const hints = [...document.querySelectorAll('.channel-add-menu .disabled-hint')];
+    const degraded = hints.find((node) => node.textContent.includes('Degraded Relay'));
+    const spare = hints.find((node) => node.textContent.includes('Spare Relay'));
+    return (
+      Boolean(degraded && spare) &&
+      Boolean(degraded.querySelector(".channel-menu-row--disabled")) &&
+      degraded.textContent.includes("不可用") &&
+      (degraded.getAttribute("aria-label") ?? "").includes("上游 HTTP")
+    );
   }));
   await navigate('&multiple-workspaces=1&workspace-active=1', true);
   assert('active orphaned CLI prevents workspace deletion', await evaluate(() => {

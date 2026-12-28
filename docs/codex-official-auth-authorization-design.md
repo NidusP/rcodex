@@ -1,11 +1,13 @@
 # Codex 多账户、API Key 与启动隔离方案
 
-> 状态：active（最后核对 2026-11-08）
+> 状态：active（最后核对 2026-12-07）
 > 状态说明：V3.1 信息模型与官方账户交互已实现并完成自动化验收；真实双账户交互待发布前验收  
 > 日期：2026-08-12  
 > 参考：Cockpit Tools 的多账户、配额卡片和隔离实例产品形态；不复用其 OAuth 客户端、令牌导入、账户池或请求转发实现。
 >
 > 后续产品决策：本文仍记录 V3.1 历史实现和既有隔离契约；其中“官方账户不能作为 Gateway 上游”“启动预设只能选择单一凭据”“受管理凭据仅支持 CLI”的目标边界，已被[产品原理：显式启动、多账户与混合模型路由](3rcodex-product-principles.md)取代。纯 API Key 多 Provider 路由现已实现；官方订阅模型路由仍由[混合模型路由详细设计](codex-hybrid-routing-design.md)的真实合同探针门禁。
+>
+> 当前实现补充：API Provider Key 以 R Codex 自有 SQLite `provider_credentials` 为事实来源。本文下方保留的系统凭据库、Keychain 和默认 App 兼容流程属于历史设计记录，不能作为当前产品合同。
 
 ## 目标与用户承诺
 
@@ -24,13 +26,13 @@ R Codex 管理两类可供用户选择的 Codex 凭据来源：
 2. **直接启动保持原样**：用户从终端直接执行 `codex`，或直接打开 Codex App，继续使用 Codex 自己的默认 `CODEX_HOME`、默认配置和默认登录。R Codex 上一次使用的账户或 API Key 不会被复用。
 3. **运行实例锁定配置**：每个由 R Codex 启动的实例固定引用创建时的启动配置修订。实例处于 `launching`、`running` 或 `stopping` 时，该配置及其引用的账户/API Key、Provider、Profile 与 Gateway 修订均被锁定，禁止修改、重新授权、断开、替换或删除。
 4. **不污染全局环境**：R Codex 不修改用户默认 `~/.codex/config.toml`、`~/.codex/auth.json`、Codex App 登录、Shell 启动文件、系统级环境变量或操作系统中的 Codex 默认账户。
-5. **凭据边界不合并**：API Key 只保存在系统凭据库；官方登录凭据只由官方 Codex 进程保存在受管理的隔离目录。二者可以通过统一启动入口选择，但不共用存储、刷新、撤销或失败状态。
+5. **凭据边界不合并**：API Key 只保存在 R Codex 自有 SQLite `provider_credentials`；官方登录凭据只由官方 Codex 进程保存在受管理的隔离目录。二者可以通过统一启动入口选择，但不共用存储、刷新、撤销或失败状态。
 6. **官方异常直接呈现**：OpenAI 或 Provider 侧的令牌撤销、账户封禁、套餐变化、限额耗尽和服务故障由运行中的 Codex 按官方行为直接报错。R Codex 不换号、不重授权、不替换密钥、不重启实例，也不把官方异常改写成 R Codex 内部错误。
 
 ## 核心概念
 
 - **凭据来源**：API Key Provider 或官方 Codex 账户，是用户在 R Codex 中可选择的逻辑资源。
-- **凭据修订**：一次不可变的凭据版本。API Key 修订引用系统凭据库条目；官方账户修订引用一个受管理的 `CODEX_HOME` 版本。
+- **凭据修订**：一次不可变的凭据版本。API Key 修订引用 R Codex SQLite `provider_credentials` 条目；官方账户修订引用一个受管理的 `CODEX_HOME` 版本。
 - **启动配置修订**：一次不可变的非敏感启动配置，固定引用凭据修订、Provider/Gateway 策略、Profile、Codex 可执行文件及配置摘要。
 - **启动草稿**：用户在界面中尚未启动的选择，可随时修改，不影响任何 Codex 进程。
 - **启动预设**：用户可命名和复用的逻辑配置，只保存账户或 Provider 等逻辑引用及非敏感选项；它不是 Codex 的活动配置。启动时才把它解析为不可变修订。
@@ -55,7 +57,7 @@ API Key 与官方账户只共享启动契约，不合并凭据生命周期。
 
 - 多个 API Key Provider 与多个官方 Codex 账户并存、展示和选择。
 - 官方登录、取消登录、授权状态读取、重新授权和本地断开。
-- API Key 的新增、替换、禁用及连通性检测；密钥继续由现有系统凭据库管理。
+- API Key 的新增、替换、禁用及连通性检测；当前实现由 R Codex 自有 SQLite `provider_credentials` 管理。
 - 账户卡片：凭据类型、脱敏身份、授权/配置状态、套餐、可验证限额缓存和运行实例数。
 - 统一的启动草稿、预检、启动配置修订和 Codex CLI 实例生命周期。
 - 手动刷新和低频后台刷新；失败时保留最后一次成功的非敏感读模型。
@@ -76,7 +78,7 @@ API Key Provider 和官方账户共用资源锁、不可变凭据修订及显式
 | 维度 | API Key Provider | 官方 Codex 账户 |
 | --- | --- | --- |
 | 主显示 | Provider 名称、Base URL、传输模式 | 脱敏身份、官方套餐、本地账户备注 |
-| 凭据状态 | 是否已在系统凭据库配置 | 官方授权状态与最近检查结果 |
+| 凭据状态 | 是否已在 R Codex SQLite `provider_credentials` 配置 | 官方授权状态与最近检查结果 |
 | 运行能力 | 直连或 Gateway，可并行启动 | 仅官方直连；首版同一凭据修订单实例 |
 | 诊断与统计 | 连通性、上游余额、本地请求和 Token 观测 | 官方认证检查、协议版本；官方限额仅在 app-server 支持并成功读取时显示 |
 | 可变操作 | 修改名称、地址、Key、传输与 Gateway | 刷新认证、重新授权、本地断开、删除；运行锁存在时全部禁止 |
@@ -139,7 +141,7 @@ R Codex 不需要常驻轮询每个进程。应用启动、实例列表读取以
 
 ### API Key 启动边界
 
-API Key 原文只保存在 macOS Keychain 或 Windows Credential Manager。启动时由受信任后端读取指定凭据修订，并只放入新建 Codex CLI 子进程的环境；值不进入命令行参数、SQLite、日志、前端状态、剪贴板或可复制启动命令。
+API Key 原文当前保存在 R Codex 自有 SQLite `provider_credentials`。启动时由受信任后端读取指定凭据修订，并只放入受管理请求的当前内存边界或 R Codex 自有隔离 `auth.json`；值不进入命令行参数、日志、前端状态、剪贴板或可复制启动命令。
 
 API Key 支持两种明确模式：
 
@@ -168,7 +170,7 @@ R Codex 可以创建目录、写入非敏感的受管理配置并记录目录引
 ### 唯一写入路径与一致性
 
 - `AccountAuthorizationService` 是官方账户元数据、授权尝试、配额快照和官方凭据修订的唯一数据库写入者。
-- `ProviderStore` 是 API Key Provider 元数据、系统凭据库引用和 API Key 修订状态的唯一写入者。
+- `ProviderStore` 是 API Key Provider 元数据、SQLite `provider_credentials` 和 API Key 修订状态的唯一写入者。
 - `LaunchConfigurationService` 是启动配置修订的唯一写入者。
 - `LaunchService` 是运行实例记录和受管理 Codex 子进程的唯一创建者。
 - `ConfigurationLockService` 是活动配置锁判断与释放的唯一裁判；Provider、账户、Profile、Gateway 和删除服务必须调用它。

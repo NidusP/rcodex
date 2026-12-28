@@ -20,13 +20,30 @@ use super::operations::{
     command_error_string, provider_operation_resources, revision_secret_ref,
     save_gateway_timeout_in_transaction, validate_gateway_timeout, validate_name, wire_api,
 };
-use super::validate_base_url;
+use super::{validate_base_url, VISIBLE_PROVIDER};
 
 #[derive(Clone)]
 pub struct ProviderStore {
     pub(super) connection: Arc<Mutex<Connection>>,
     pub(super) vault: Arc<dyn ApiKeyVault>,
     pub(super) resource_guard: ResourceGuard,
+}
+
+// These two caches are keyed by provider ID, not by the revision that produced them.
+fn clear_connection_cache(transaction: &rusqlite::Transaction<'_>, id: &str) -> Result<(), String> {
+    transaction
+        .execute(
+            "DELETE FROM provider_connectivity_reports WHERE provider_id = ?1",
+            [id],
+        )
+        .map_err(|error| format!("无法清理 Provider 检测记录：{error}"))?;
+    transaction
+        .execute(
+            "DELETE FROM provider_upstream_balances WHERE provider_id = ?1",
+            [id],
+        )
+        .map_err(|error| format!("无法清理 Provider 余额缓存：{error}"))?;
+    Ok(())
 }
 
 impl ProviderStore {
@@ -50,25 +67,12 @@ impl ProviderStore {
             .lock()
             .map_err(|_| "本地数据库锁已损坏。".to_string())?;
         let mut statement = connection
-            .prepare(
-                "SELECT id, name, base_url, is_default, transport_mode, configured
-                 FROM api_key_providers
-                 WHERE current_revision_id IS NOT NULL
-                    OR EXISTS (
-                        SELECT 1
-                        FROM launch_preset_api_providers binding
-                        JOIN launch_presets workspace
-                          ON workspace.id = binding.launch_preset_id
-                        WHERE binding.provider_id = api_key_providers.id
-                          AND workspace.deleted_at IS NULL
-                    )
-                    OR EXISTS (
-                        SELECT 1 FROM launch_presets workspace
-                        WHERE workspace.api_key_provider_id = api_key_providers.id
-                          AND workspace.deleted_at IS NULL
-                    )
-                 ORDER BY is_default DESC, created_at ASC",
-            )
+            .prepare(&format!(
+                "SELECT id, name, base_url, is_default, transport_mode,
+                        configured AND current_revision_id IS NOT NULL
+                 FROM api_key_providers WHERE {VISIBLE_PROVIDER}
+                 ORDER BY is_default DESC, created_at ASC"
+            ))
             .map_err(|error| error.to_string())?;
         let providers = statement
             .query_map([], |row| {
@@ -213,16 +217,44 @@ impl ProviderStore {
     }
 
     pub fn update(&self, id: &str, input: UpdateProviderInput) -> Result<ProviderSummary, String> {
+        self.update_at_revision(id, input, None)
+            .map(|(summary, _)| summary)
+    }
+
+    pub(crate) fn update_for_probe(
+        &self,
+        id: &str,
+        expected_revision: &str,
+        input: UpdateProviderInput,
+    ) -> Result<String, String> {
+        let (_, revision) = self.update_at_revision(id, input, Some(expected_revision))?;
+        revision.ok_or_else(|| "渠道配置已发生变化，请重新检测。".to_string())
+    }
+
+    fn update_at_revision(
+        &self,
+        id: &str,
+        input: UpdateProviderInput,
+        expected_revision: Option<&str>,
+    ) -> Result<(ProviderSummary, Option<String>), String> {
         let record = self
             .record_by_id(id)?
             .ok_or_else(|| "找不到指定 Provider。".to_string())?;
-        let name = validate_name(input.name)?;
+        if expected_revision.is_some() && record.current_revision_id.as_deref() != expected_revision
+        {
+            return Err("渠道配置已发生变化，请重新检测。".to_string());
+        }
+        let name = if expected_revision.is_some() {
+            record.name.clone()
+        } else {
+            validate_name(input.name)?
+        };
         let base_url = validate_base_url(input.base_url)?;
         let replacement_key = match input.api_key {
             Some(value) if !value.is_empty() => Some(validate_api_key(value)?),
             _ => None,
         };
-        let transport_mode = input.transport_mode;
+        let transport_mode = input.transport_mode.unwrap_or(record.transport_mode);
         validate_gateway_timeout(input.gateway_timeout_settings.as_ref())?;
         let creates_revision = replacement_key.is_some()
             || base_url != record.base_url
@@ -318,11 +350,14 @@ impl ProviderStore {
                     .map_err(|error| format!("无法退役旧 Provider 修订：{error}"))?;
                 let updated = transaction
                     .execute(
-                        "UPDATE api_key_providers
-                         SET name = ?1, base_url = ?2, secret_ref = ?3,
-                             transport_mode = ?4, configured = ?5,
-                             current_revision_id = ?6, updated_at = ?7
-                         WHERE id = ?8 AND current_revision_id = ?9",
+                        &format!(
+                            "UPDATE api_key_providers
+                             SET name = ?1, base_url = ?2, secret_ref = ?3,
+                                 transport_mode = ?4, configured = ?5,
+                                 current_revision_id = ?6, updated_at = ?7
+                             WHERE id = ?8 AND current_revision_id IS ?9 AND name = ?10
+                               AND ({VISIBLE_PROVIDER})"
+                        ),
                         params![
                             name,
                             base_url,
@@ -333,18 +368,29 @@ impl ProviderStore {
                             updated_at,
                             id,
                             record.current_revision_id,
+                            record.name,
                         ],
                     )
                     .map_err(|error| format!("无法更新 Provider：{error}"))?;
                 if updated != 1 {
                     return Err("Provider 已被其他操作修改，请刷新后重试。".to_string());
                 }
+                clear_connection_cache(&transaction, id)?;
             } else {
                 let updated = transaction
                     .execute(
-                        "UPDATE api_key_providers SET name = ?1, updated_at = ?2
-                         WHERE id = ?3 AND current_revision_id = ?4",
-                        params![name, updated_at, id, record.current_revision_id],
+                        &format!(
+                            "UPDATE api_key_providers SET name = ?1, updated_at = ?2
+                             WHERE id = ?3 AND current_revision_id IS ?4 AND name = ?5
+                               AND ({VISIBLE_PROVIDER})"
+                        ),
+                        params![
+                            name,
+                            updated_at,
+                            id,
+                            record.current_revision_id,
+                            record.name
+                        ],
                     )
                     .map_err(|error| format!("无法更新 Provider：{error}"))?;
                 if updated != 1 {
@@ -388,14 +434,18 @@ impl ProviderStore {
             ));
         }
         self.finish_operation_success(&operation_id)?;
-        Ok(ProviderSummary {
-            id: id.to_string(),
-            name,
-            base_url,
-            is_default: record.is_default,
-            configured,
-            transport_mode,
-        })
+        let current_revision = revision_id.or(record.current_revision_id);
+        Ok((
+            ProviderSummary {
+                id: id.to_string(),
+                name,
+                base_url,
+                is_default: record.is_default,
+                configured,
+                transport_mode,
+            },
+            current_revision,
+        ))
     }
 
     pub fn rename(&self, id: &str, name: String) -> Result<ProviderSummary, String> {
@@ -426,8 +476,10 @@ impl ProviderStore {
         let updated_at = unix_now_seconds();
         let updated = transaction
             .execute(
-                "UPDATE api_key_providers SET name=?1, updated_at=?2
-                 WHERE id=?3 AND current_revision_id=?4",
+                &format!(
+                    "UPDATE api_key_providers SET name=?1, updated_at=?2
+                     WHERE id=?3 AND current_revision_id IS ?4 AND ({VISIBLE_PROVIDER})"
+                ),
                 params![name, updated_at, id, record.current_revision_id],
             )
             .map_err(|error| format!("无法更新 Provider：{error}"))?;
@@ -485,6 +537,7 @@ impl ProviderStore {
     pub fn delete(&self, id: &str) -> Result<(), String> {
         let record = self
             .record_by_id(id)?
+            .filter(|record| record.current_revision_id.is_some())
             .ok_or_else(|| "找不到指定 Provider。".to_string())?;
         let operation_id = Uuid::new_v4().to_string();
         let resources = provider_operation_resources(&record);
@@ -518,24 +571,13 @@ impl ProviderStore {
                     [id],
                 )
                 .map_err(|error| format!("无法清理 Provider 诊断记录：{error}"))?;
-            transaction
-                .execute(
-                    "DELETE FROM provider_connectivity_reports WHERE provider_id = ?1",
-                    [id],
-                )
-                .map_err(|error| format!("无法清理 Provider 检测记录：{error}"))?;
+            clear_connection_cache(&transaction, id)?;
             transaction
                 .execute(
                     "DELETE FROM gateway_timeout_settings WHERE provider_id = ?1",
                     [id],
                 )
                 .map_err(|error| format!("无法清理 Provider Gateway 设置：{error}"))?;
-            transaction
-                .execute(
-                    "DELETE FROM provider_upstream_balances WHERE provider_id = ?1",
-                    [id],
-                )
-                .map_err(|error| format!("无法清理 Provider 余额缓存：{error}"))?;
             crate::managed_launch::detach_provider_from_managed_workspaces(&transaction, id)?;
             transaction
                 .execute(

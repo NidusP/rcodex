@@ -49,6 +49,27 @@ const conversationSummaries = [{ id: 1, instanceId: "instance-api", sessionId: "
 
 export function installControlFixture() {
   const search = new URLSearchParams(window.location.search);
+  const untestedProviders = new Set<string>();
+  if (search.get("channel-edit") === "1") {
+    Object.assign(providers[0], { lockedByInstances: ["instance-api"] });
+    providers[1].transportMode = "gateway_chat_completions";
+    providers[2].configured = false;
+  }
+  const probeDegraded = search.get("probe-degraded") === "1";
+  if (
+    probeDegraded &&
+    !providers.some((provider) => provider.id === "provider-degraded")
+  ) {
+    providers.push({
+      id: "provider-degraded",
+      name: "Degraded Relay",
+      baseUrl: "https://degraded.example.test/v1",
+      isDefault: false,
+      configured: true,
+      transportMode: "gateway_passthrough",
+      currentRevisionId: "provider-revision-degraded",
+    });
+  }
   let emptyWorkspace = search.get("empty-workspace") === "1";
   let gatewayUnavailable = search.get("gateway-unavailable") === "1";
   const workspaceFixtureKey = "rcodex.fixture.workspaces";
@@ -73,6 +94,19 @@ export function installControlFixture() {
     compositions.push({ ...structuredClone(compositions[0]), launchPresetId: second.id });
     compositions.push({ ...structuredClone(compositions[0]), launchPresetId: third.id });
   }
+  if (search.get("workspace-save-reject-unavailable") === "1") {
+    const workspace = compositions.find((item) => item.launchPresetId === "preset-managed-app");
+    if (workspace && !workspace.models.some((item) => item.sourceId === "provider-primary")) {
+      workspace.models.push({
+        routeIdentityId: "route-primary",
+        sourceKind: "api_provider",
+        sourceId: "provider-primary",
+        upstreamModelId: "gpt-4o",
+        publicModelId: "primary-gpt-4o",
+        displayName: "GPT-4o",
+      });
+    }
+  }
   if (search.get("workspace-active") === "1" && snapshot.presets.length > 0) {
     snapshot.instances.push({ ...snapshot.instances[0], id: "instance-workspace-active", launchPresetId: snapshot.presets.find((preset) => preset.name === "隔离空间 A")?.id ?? snapshot.presets[0].id, launchTarget: "cli", state: "orphaned" });
   }
@@ -86,6 +120,7 @@ export function installControlFixture() {
   const archiveBodies: Record<string, string> = { ingress: '{"model":"gpt-5","input":[{"role":"user","content":"你好"}],"stream":true}', "upstream-request": '{"model":"gpt-5-mini","input":[{"role":"user","content":"你好"}],"stream":true}', "upstream-response": 'data: {"type":"response.completed"}\n\n', "downstream-response": 'data: {"type":"response.completed"}\n\n' };
   const fixtureModels = [
     { upstreamModelId: "grok-code-fast-1", displayName: "Grok Code Fast", ownedBy: "xai" },
+    { upstreamModelId: "gpt-4o", displayName: "GPT-4o", ownedBy: "openai" },
     { upstreamModelId: "vision-test-model", displayName: "Vision Test Model", ownedBy: "fixture" },
     { upstreamModelId: "text-only-test-model", displayName: "Text Only Test Model", ownedBy: "fixture" },
     { upstreamModelId: "grok-imagine-image-2.0", displayName: "Grok Image Generation", ownedBy: "xai" },
@@ -99,7 +134,13 @@ export function installControlFixture() {
       exposureRows.set(JSON.stringify([provider.id, model.upstreamModelId]), {
         providerId: provider.id,
         upstreamModelId: model.upstreamModelId,
-        exposed: search.get("no-exposed-models") !== "1" && provider.id === "provider-relay" && model.upstreamModelId === "grok-code-fast-1",
+        exposed:
+          search.get("no-exposed-models") !== "1" &&
+          ((provider.id === "provider-relay" &&
+            model.upstreamModelId === "grok-code-fast-1") ||
+            (probeDegraded &&
+              provider.id === "provider-degraded" &&
+              model.upstreamModelId === "gpt-4o")),
         imageProbeState: "unknown",
         imageProbeCheckedAt: null,
         imageProbeErrorCode: null,
@@ -168,7 +209,48 @@ export function installControlFixture() {
         : { state: "stopped", baseUrl: null, bindHost: "127.0.0.1", port: null, activeBindings: 0, inFlightRequests: 0 };
       case "restart_unavailable_gateway": gatewayUnavailable = false; return { state: "serving", baseUrl: "http://127.0.0.1:43123/v1", bindHost: "127.0.0.1", port: 43123, activeBindings: 0, inFlightRequests: 0 };
       case "codex_installation_status": return { installed: true, executablePath: "/usr/local/bin/codex", version: "codex-cli 0.150.0", executableUpdatedAt: now - 120, appPath: "/Applications/Codex.app", appVersion: "1.0.0", appUpdatedAt: now - 120, auth: { state: "not_detected" }, error: null };
+      case "get_codex_runtime_preferences": return { workspaceWrite: true, sandboxNetwork: true, statusLineGitBranch: true, multiAgentV2: true, approvalPolicy: "on-request" };
+      case "get_gateway_settings": return search.get("gateway-active") === "1"
+        ? { bindHost: "127.0.0.1", port: 43123, defaultPort: 43123, editable: false, disabledReason: "请先停止所有隔离实例并等待 Gateway 请求结束。" }
+        : { bindHost: "127.0.0.1", port: 43123, defaultPort: 43123, editable: true, disabledReason: null };
+      case "update_gateway_settings": return { bindHost: "127.0.0.1", port: Number((payload as { input?: { port?: number } }).input?.port ?? 43123), defaultPort: 43123, editable: true, disabledReason: null };
       case "list_api_key_providers": return providers;
+      case "copy_provider_value": {
+        const { input } = payload as {
+          input: { source: "savedApiKey"; providerId: string } | { source: "input"; value: string };
+        };
+        if (search.get("copy-error") === "1") throw "无法写入系统剪贴板，请重试。";
+        if (input.source === "input") return navigator.clipboard.writeText(input.value);
+        if (!providers.find((item) => item.id === input.providerId)?.configured) throw "未配置 API Key";
+        document.documentElement.dataset.fixtureCopiedProviderId = input.providerId;
+        return null;
+      }
+      case "rename_api_key_provider": {
+        const { providerId, name } = payload as { providerId: string; name: string };
+        const provider = providers.find((item) => item.id === providerId);
+        if (!provider) throw "找不到模型渠道。";
+        provider.name = name;
+        return provider;
+      }
+      case "update_api_key_provider": {
+        const { providerId, input } = payload as {
+          providerId: string;
+          input: { name: string; baseUrl: string; apiKey?: string };
+        };
+        const provider = providers.find((item) => item.id === providerId);
+        if (!provider) throw "找不到模型渠道。";
+        if (provider.id === "provider-primary" && search.get("channel-edit") === "1") throw "configuration_in_use";
+        if (!input.baseUrl.startsWith("https://")) throw "请输入有效的 Provider Base URL。";
+        if ("transportMode" in input || "gatewayTimeoutSettings" in input) {
+          throw "编辑修改了协议或超时。";
+        }
+        provider.name = input.name;
+        provider.baseUrl = input.baseUrl;
+        provider.configured ||= Boolean(input.apiKey);
+        document.documentElement.dataset.fixtureReplacedKey = String("apiKey" in input);
+        untestedProviders.add(providerId);
+        return provider;
+      }
       case "get_codex_control_snapshot": return emptyWorkspace ? { ...snapshot, presets: [] } : {
         ...snapshot,
         // Deliberately emulate the old preferred-first backend order so the
@@ -224,6 +306,15 @@ export function installControlFixture() {
           autoReviewPublicModelId?: string | null;
           loginProviderId?: string | null;
         };
+        if (search.get("workspace-save-reject-unavailable") === "1") {
+          document.documentElement.dataset.fixtureWorkspaceSaveProviders =
+            JSON.stringify(input.apiKeyProviderIds ?? []);
+          document.documentElement.dataset.fixtureWorkspaceSaveModels =
+            JSON.stringify(input.models ?? []);
+          if (input.apiKeyProviderIds?.includes("provider-primary")) {
+            throw "protocol_unconfirmed";
+          }
+        }
         const apply = (preset: (typeof snapshot.presets)[number], composition: (typeof compositions)[number]) => {
           if (preset.entryKind !== "managed_app") preset.name = input.name ?? preset.name;
           preset.gatewayPolicy = "gateway_passthrough";
@@ -344,8 +435,45 @@ export function installControlFixture() {
       case "test_api_key_provider":
       case "get_provider_connectivity_report": {
         const providerId = (payload as { providerId?: string }).providerId ?? "";
-        if (providerId === "provider-primary") return { providerId, checkedAt: now - 50, status: "unauthorized", model: null, models: [], modelsCheck: "failed", textCheck: "not_run", errorCode: "unauthorized", wireApi: null };
-        return { providerId, checkedAt: now - 40, status: "ready", model: "grok-code-fast-1", models: fixtureModels, modelsCheck: "ready", textCheck: "ready", errorCode: null, wireApi: "responses" };
+        if (command === "test_api_key_provider") untestedProviders.delete(providerId);
+        if (untestedProviders.has(providerId)) return null;
+        if (providerId === "provider-primary") {
+          return {
+            providerId,
+            checkedAt: now - 50,
+            status: "unauthorized",
+            model: null,
+            models: [],
+            modelsCheck: "failed",
+            textCheck: "not_run",
+            errorCode: "unauthorized",
+            wireApi: null,
+          };
+        }
+        if (providerId === "provider-degraded") {
+          return {
+            providerId,
+            checkedAt: now - 35,
+            status: "degraded",
+            model: "gpt-4o",
+            models: fixtureModels,
+            modelsCheck: "ready",
+            textCheck: "failed",
+            errorCode: "upstream_http_error",
+            wireApi: null,
+          };
+        }
+        return {
+          providerId,
+          checkedAt: now - 40,
+          status: "ready",
+          model: "grok-code-fast-1",
+          models: fixtureModels,
+          modelsCheck: "ready",
+          textCheck: "ready",
+          errorCode: null,
+          wireApi: "responses",
+        };
       }
       case "gateway_recent_diagnostics": return search.get("no-failure") === "1" ? [] : [{ id: 9, providerId: "provider-primary", createdAt: now - 30, source: "probe", route: "/models", model: null, transportMode: "gateway_passthrough", stream: false, outcome: "failed", httpStatus: 401, latencyMs: 120, errorCode: "unauthorized" }];
       case "recent_gateway_requests": return search.get("no-failure") === "1" ? [] : [{ id: 4, instanceId: "instance-api", sessionId: null, createdAt: now - 20, route: "/v1/responses", stream: false, wireApi: "responses", publicModelId: "team-relay-grok-code-fast-1", upstreamModelId: "grok-code-fast-1", providerId: "provider-relay", providerRevisionId: "provider-revision-relay", httpStatus: 502, responseContentType: null, firstByteMs: null, totalLatencyMs: 800, outcome: "failed", errorCode: "upstream_unavailable", errorDetail: "relay.example.test/v1", inputLength: 20, outputLength: 0, inputTokens: null, outputTokens: null, totalTokens: null }];
@@ -362,6 +490,17 @@ export function installControlFixture() {
       case "poll_codex_account_authorization": return { attemptId: "authorization-fixture", accountId: "account-work", credentialRevisionId: "official-revision-pending", state: "awaiting_user", errorCode: null };
       case "cancel_codex_account_authorization": return { attemptId: "authorization-fixture", accountId: "account-work", credentialRevisionId: "official-revision-pending", state: "cancelled", errorCode: null };
       case "open_codex_account_authorization_prompt": return null;
+      case "get_system_window_background": {
+        const dark = Boolean((payload as { dark?: boolean } | undefined)?.dark);
+        if (!dark && search.get("hold-window-background") === "1") {
+          return new Promise((resolve) => {
+            window.addEventListener("rcodex-fixture-window-background", () => {
+              resolve({ r: 242, g: 242, b: 242 });
+            }, { once: true });
+          });
+        }
+        return dark ? { r: 38, g: 38, b: 38 } : { r: 255, g: 255, b: 255 };
+      }
       default: return null;
     }
   }, { shouldMockEvents: true });

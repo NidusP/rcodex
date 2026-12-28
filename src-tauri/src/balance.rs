@@ -10,7 +10,10 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use url::Url;
 
-use crate::{database::Database, providers::ProviderStore};
+use crate::{
+    database::Database,
+    providers::{GatewayUpstream, ProviderStore},
+};
 
 const TEAM_PROVIDER_HOSTS: &[&str] = &["ai.3rcd.com", "gpt.3rcd.com"];
 const OFFICIAL_OPENAI_HOSTS: &[&str] = &["api.openai.com"];
@@ -111,11 +114,6 @@ impl BalanceStore {
         }
     }
 
-    #[cfg(test)]
-    pub fn in_memory() -> Self {
-        Self::from_database(Database::in_memory())
-    }
-
     pub fn cached(&self, provider_id: &str) -> Result<UpstreamBalance, String> {
         let connection = self
             .connection
@@ -142,7 +140,7 @@ impl BalanceStore {
         let adapters = balance_adapters(&upstream.base_url);
         if adapters.is_empty() {
             let balance = UpstreamBalance::unsupported();
-            self.save(provider_id, &balance)?;
+            self.save(&upstream, &balance)?;
             return Ok(balance);
         }
 
@@ -168,7 +166,7 @@ impl BalanceStore {
                         "balance_unreachable"
                     };
                     return self.failed_balance(
-                        provider_id,
+                        &upstream,
                         UpstreamBalanceStatus::Error,
                         code,
                         source,
@@ -181,7 +179,7 @@ impl BalanceStore {
                 || status == reqwest::StatusCode::FORBIDDEN
             {
                 return self.failed_balance(
-                    provider_id,
+                    &upstream,
                     UpstreamBalanceStatus::Unauthorized,
                     "upstream_unauthorized",
                     source,
@@ -193,7 +191,7 @@ impl BalanceStore {
             }
             if !status.is_success() {
                 return self.failed_balance(
-                    provider_id,
+                    &upstream,
                     UpstreamBalanceStatus::Error,
                     &format!("upstream_http_{}", status.as_u16()),
                     source,
@@ -223,7 +221,7 @@ impl BalanceStore {
             match parse_adapter_payload(adapter, &payload) {
                 Ok(mut balance) => {
                     balance.refreshed_at = Some(now());
-                    self.save(provider_id, &balance)?;
+                    self.save(&upstream, &balance)?;
                     return Ok(balance);
                 }
                 Err(_) => {
@@ -236,22 +234,17 @@ impl BalanceStore {
             "balance_endpoint_not_found",
             "no supported upstream adapter",
         ));
-        self.failed_balance(
-            provider_id,
-            UpstreamBalanceStatus::Unsupported,
-            error,
-            source,
-        )
+        self.failed_balance(&upstream, UpstreamBalanceStatus::Unsupported, error, source)
     }
 
     fn failed_balance(
         &self,
-        provider_id: &str,
+        upstream: &GatewayUpstream,
         status: UpstreamBalanceStatus,
         error: &str,
         source: &str,
     ) -> Result<UpstreamBalance, String> {
-        let mut balance = self.cached(provider_id)?;
+        let mut balance = self.cached(&upstream.provider_id)?;
         if balance.refreshed_at.is_some() {
             balance.status = UpstreamBalanceStatus::Stale;
         } else {
@@ -259,25 +252,29 @@ impl BalanceStore {
         }
         balance.source = source.to_string();
         balance.error = Some(error.to_string());
-        self.save(provider_id, &balance)?;
+        self.save(upstream, &balance)?;
         Ok(balance)
     }
 
-    fn save(&self, provider_id: &str, balance: &UpstreamBalance) -> Result<(), String> {
-        self.connection
+    fn save(&self, upstream: &GatewayUpstream, balance: &UpstreamBalance) -> Result<(), String> {
+        let saved = self.connection
             .lock()
             .map_err(|_| "余额数据库锁已损坏。".to_string())?
             .execute(
                 "INSERT INTO provider_upstream_balances
                     (provider_id, status, available, granted, used, unlimited, currency, unit, source, refreshed_at, expires_at, error)
-                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12)
+                 SELECT ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12
+                 WHERE EXISTS (
+                    SELECT 1 FROM api_key_providers
+                    WHERE id=?1 AND current_revision_id=?13 AND configured=1
+                 )
                  ON CONFLICT(provider_id) DO UPDATE SET
                     status=excluded.status, available=excluded.available, granted=excluded.granted,
                     used=excluded.used, unlimited=excluded.unlimited, currency=excluded.currency,
                     unit=excluded.unit, source=excluded.source, refreshed_at=excluded.refreshed_at,
                     expires_at=excluded.expires_at, error=excluded.error",
                 params![
-                    provider_id,
+                    upstream.provider_id,
                     status_as_db(balance.status),
                     balance.available,
                     balance.granted,
@@ -289,9 +286,13 @@ impl BalanceStore {
                     balance.refreshed_at,
                     balance.expires_at,
                     balance.error,
+                    upstream.provider_revision_id,
                 ],
             )
             .map_err(|error| format!("无法保存上游余额缓存：{error}"))?;
+        if saved != 1 {
+            return Err("provider_revision_changed".to_string());
+        }
         Ok(())
     }
 }
@@ -576,7 +577,7 @@ mod tests {
 
     use super::*;
     use crate::{
-        providers::{CreateProviderInput, ProviderStore},
+        providers::{CreateProviderInput, ProviderStore, UpdateProviderInput},
         secrets::{ApiKey, ApiKeyVault},
     };
     use axum::{extract::State, http::HeaderMap, routing::get, Json, Router};
@@ -792,11 +793,10 @@ mod tests {
             axum::serve(listener, upstream).await.unwrap();
         });
 
-        let provider_store = ProviderStore::from_database(
-            crate::database::Database::in_memory(),
-            Arc::new(MemoryVault::default()),
-        )
-        .unwrap();
+        let database = Database::in_memory();
+        let provider_store =
+            ProviderStore::from_database(database.clone(), Arc::new(MemoryVault::default()))
+                .unwrap();
         let provider = provider_store
             .create(CreateProviderInput {
                 name: "Relay".to_string(),
@@ -806,7 +806,7 @@ mod tests {
                 gateway_timeout_settings: None,
             })
             .unwrap();
-        let balance = BalanceStore::in_memory()
+        let balance = BalanceStore::from_database(database)
             .refresh(&provider_store, &provider.id)
             .await
             .unwrap();
@@ -821,8 +821,21 @@ mod tests {
     }
 
     #[test]
-    fn cache_round_trip_preserves_amount_and_error_metadata() {
-        let store = BalanceStore::in_memory();
+    fn cache_preserves_balance_metadata_and_rejects_a_retired_revision() {
+        let database = Database::in_memory();
+        let store = BalanceStore::from_database(database.clone());
+        let providers =
+            ProviderStore::from_database(database, Arc::new(MemoryVault::default())).unwrap();
+        let provider = providers
+            .create(CreateProviderInput {
+                name: "Relay".to_string(),
+                base_url: "https://example.test/v1".to_string(),
+                api_key: "old-test-key".to_string(),
+                transport_mode: Default::default(),
+                gateway_timeout_settings: None,
+            })
+            .unwrap();
+        let old_upstream = providers.upstream_for_provider(&provider.id).unwrap();
         let balance = UpstreamBalance {
             status: UpstreamBalanceStatus::Supported,
             available: Some(112.0),
@@ -836,10 +849,27 @@ mod tests {
             expires_at: Some(456),
             error: None,
         };
-        store.save("provider-a", &balance).unwrap();
-        let cached = store.cached("provider-a").unwrap();
+        store.save(&old_upstream, &balance).unwrap();
+        let cached = store.cached(&provider.id).unwrap();
         assert_eq!(cached.available, Some(112.0));
         assert_eq!(cached.refreshed_at, Some(123));
         assert_eq!(cached.currency.as_deref(), Some("USD"));
+        providers
+            .update(
+                &provider.id,
+                UpdateProviderInput {
+                    name: provider.name,
+                    base_url: provider.base_url,
+                    api_key: Some("new-test-key".to_string()),
+                    transport_mode: None,
+                    gateway_timeout_settings: None,
+                },
+            )
+            .unwrap();
+        assert_eq!(
+            store.save(&old_upstream, &balance).unwrap_err(),
+            "provider_revision_changed"
+        );
+        assert!(store.cached(&provider.id).unwrap().available.is_none());
     }
 }

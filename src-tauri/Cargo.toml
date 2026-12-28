@@ -1,6 +1,6 @@
 [package]
 name = "r-codex"
-version = "0.1.8"
+version = "0.1.9"
 description = "Local routing gateway that aggregates multiple model providers for Codex"
 keywords = ["codex", "gateway", "llm", "routing", "tauri"]
 repository = "https://github.com/NidusP/rcodex"
@@ -47,4 +47,9 @@ tauri-plugin-single-instance = "2"
 
 [target.'cfg(target_os = "macos")'.dependencies]
 objc2 = "0.6"
-objc2-app-kit = { version = "0.3", default-features = false, features = ["std", "NSApplication", "NSResponder"] }
+block2 = "0.6.2"
+objc2-app-kit = { version = "0.3", default-features = false, features = ["std", "block2", "NSApplication", "NSResponder", "NSAppearance", "NSColor", "NSColorSpace", "NSPasteboard"] }
+objc2-foundation = { version = "0.3", default-features = false, features = ["std", "NSString"] }
+
+[target.'cfg(windows)'.dependencies]
+windows = { version = "0.62", features = ["ApplicationModel_DataTransfer"] }

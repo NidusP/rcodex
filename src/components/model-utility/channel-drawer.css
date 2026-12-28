@@ -19,13 +19,3 @@ display: flex; align-items: center; justify-content: flex-end; gap: 8px; margin:
 .secondary-action {
 display: inline-flex; align-items: center; justify-content: center; gap: 6px;
 }
-
-.channel-add-circle {
---ai-bg: transparent; --ai-hover: transparent; --ai-color: var(--mantine-color-dimmed);
-color: var(--mantine-color-dimmed); background: transparent;
-}
-
-.channel-add-circle:hover:not(:disabled),
-.channel-add-circle:focus-visible:not(:disabled) {
---ai-color: var(--mantine-color-text); color: var(--mantine-color-text); background: transparent;
-}

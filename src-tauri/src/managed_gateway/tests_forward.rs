@@ -190,7 +190,7 @@ async fn provider_plain_text_502_is_returned_with_upstream_detail() {
     assert_eq!(body["error"]["code"], "upstream_error");
     assert!(message.contains("Unknown error"));
     assert!(message.contains(&format!("http://127.0.0.1:{port}/v1/responses")));
-    assert!(message.contains(&format!("127.0.0.1:{}", gateway_listen_port())));
+    assert!(!message.contains("Codex 日志里的 url"));
     assert_eq!(
         body["error"]["upstream_url"],
         format!("http://127.0.0.1:{port}/v1/responses")
@@ -218,7 +218,7 @@ fn codex_visible_error_message_is_never_empty() {
         true,
     );
     assert!(gpt.contains("R Codex Gateway 已透传至 https://relay.example/responses"));
-    assert!(gpt.contains("是上游失败：Service temporarily unavailable"));
+    assert!(gpt.contains("上游失败：Service temporarily unavailable"));
     assert!(!gpt.contains("已转发到"));
     let local = codex_visible_error_message("model_not_in_route_set", "gateway", None, None, false);
     assert!(local.contains("RouteSet"));
