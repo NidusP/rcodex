@@ -1,6 +1,6 @@
 # R Codex 应用在线更新
 
-> 状态：active（最后核对 2026-11-08）
+> 状态：active（最后核对 2026-12-28）
 > 状态说明：首版落地。参考 Cockpit Tools 的 GitHub Release + Tauri updater，不复制其代码。不依赖 Apple Developer ID / 公证。
 
 ## 目标
@@ -43,7 +43,7 @@
 
 把 `package.json`、`src-tauri/Cargo.toml`、`src-tauri/tauri.conf.json`、`website/package.json` 四个版本号改成同一个新值并推到 `main`，`.github/workflows/release.yml` 会自动打包并发布。四个文件不一致则失败。对应 `v*` tag 已存在则跳过，避免重复发版。仍可直接推 tag `v0.1.x` 触发同一套作业。
 
-同一次 Release 打三份包：macOS Apple Silicon 与 Intel 各一份 `.dmg` 和 `.app.tar.gz`，Windows x64 一份 NSIS 安装包。macOS Intel 包在 Apple Silicon 运行器上交叉编译。三平台都成功后取消草稿并标为 latest，`/releases/latest` 立刻指向新版本。在线更新仍使用各平台的安装包签名，DMG 只供手动下载。不做 Apple 公证，也不做 Windows Authenticode。手动 `Windows NSIS` 工作流仍只上传工件，不发 Release。
+同一次 Release 打三份包。macOS Apple Silicon 与 Intel 各有一份 `.dmg` 和 `.app.tar.gz`，Windows x64 产出 NSIS 安装包。macOS 自动验证和打包在 GitHub 的 `macos-15-intel` 运行器执行，Apple Silicon 包按对应目标交叉编译。三平台都成功后取消草稿，并将正式发布标为最新版本。在线更新仍使用各平台的安装包签名，DMG 只供手动下载。不做 Apple 公证，也不做 Windows Authenticode。手动 `Windows NSIS` 工作流仍只上传工件，不发 Release。
 
 pnpm 版本只使用根目录 `package.json` 的 `packageManager`。`pnpm/action-setup` 不要再写 `version`；`10` 和 `pnpm@10.13.1` 会被当成两个版本，作业在安装依赖前失败。
 
